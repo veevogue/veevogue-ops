@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.55:APPV-->
+<!--APPV:2026-08-13.56:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -999,7 +999,7 @@ window.addEventListener("unhandledrejection", ev=>{ if(ev) vvErr(ev.reason, "app
    قاعدة ثابتة: الرصيد يُحسب من الحركات ولا يُكتب مباشرة أبداً.
    أي تصحيح يُسجَّل كحركة جرد باسمك وتاريخه — فتعرف دائماً وين راح الفرق. */
 const STOCK_REASON={opening:"رصيد افتتاحي", receive:"استلام شراء", issue:"صرف للإنتاج",
-  produce:"إنتاج جاهز", adjust:"جرد / تصحيح", ret:"مرتجع", sale:"بيع", scrap:"هدر"};
+  produce:"إنتاج جاهز", adjust:"جرد / تصحيح", ret:"مرتجع", sale:"بيع", scrap:"هدر", fix:"رجع للتصليح"};
 
 function moveKey(m){ return m.item_kind==="product"
   ? `p:${m.product_id}|${m.size||""}|${m.color||""}` : `m:${m.material_id}`; }
@@ -1488,7 +1488,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.55";
+const APP_VERSION="2026-08-13.56";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -1784,8 +1784,32 @@ function stageBlocked(lineId, stage, doneId, justAddedEmb){
     && WHEN2STAGE[x.emb_when||"after_sew"]===stage);
   return emb.length>0;
 }
+/* ===== مخزون الإنتاج الكمي =====
+   القطع المنتجة للمخزون (أمر «إنتاج كمي») تدخل المخزون أول ما تخلص — استلام من المصنع
+   أو وصولها للجودة. ترجع للتصليح؟ تطلع من المخزون لين ترجع. كل حركة مربوطة بسطرها. */
+function isBulkLine(l){ return !!l && ((order(l.order_id)||{}).order_type||"")==="إنتاج كمي"; }
+function lineStockNet(lineId){
+  return (DB.moves||[]).filter(m=>m.item_kind==="product" && m.ref_table==="order_lines" && m.ref_id===lineId)
+    .reduce((a,m)=>a+(Number(m.qty)||0),0);
+}
+async function lineStockIn(l, reason, note){
+  if(!isBulkLine(l) || lineStockNet(l.id)>0) return null;
+  return addMove({item_kind:"product", product_id:l.product_id, size:l.size||null, color:l.color||null,
+    qty:(Number(l.qty)||1), unit:"قطعة", reason:reason||"produce", ref_table:"order_lines", ref_id:l.id,
+    order_id:l.order_id||null, collection_id:productCollection(l.product_id)||null, note:note||null});
+}
+async function lineStockOut(l, note){
+  if(!isBulkLine(l)) return null;
+  const n=lineStockNet(l.id); if(!(n>0)) return null;
+  return addMove({item_kind:"product", product_id:l.product_id, size:l.size||null, color:l.color||null,
+    qty:-n, unit:"قطعة", reason:"fix", ref_table:"order_lines", ref_id:l.id,
+    order_id:l.order_id||null, collection_id:productCollection(l.product_id)||null, note:note||null});
+}
 async function moveLine(lineId, stage){
   await sb.from("order_lines").update({stage, stage_status:"waiting", claimed_by:null}).eq("id",lineId);
+  { const l=DB.lines.find(x=>x.id===lineId);
+    if(l){ if(stage==="qc") await lineStockIn(l, "produce");
+           else if(stage==="cut"||stage==="sew"||stage==="ext") await lineStockOut(l, isAr()?"رجع للتصليح":"back for fix"); } }
   if(stage==="sew"||stage==="cut") await genParts(lineId,null,null,stage);
 }
 async function genParts(lineId, lineOpt, otype, stage){
@@ -10036,14 +10060,18 @@ async function receiveJob(jobId){
     }
     await rollLine(lineId);
   }
+  let _inStock=0;
   for(const id of (j.line_ids||[])){
     const l=DB.lines.find(x=>x.id===id); if(!l) continue;
+    /* استلام من المصنع = يدخل المخزون على طول (إنتاج كمي) */
+    if(await lineStockIn(l, "produce", j.vendor||null)) _inStock+=(Number(l.qty)||1);
     const embLeft=DB.parts.filter(x=>x.line_id===id && x.stage==="emb" && x.status!=="done" && !doneIds.includes(x.id));
     if(!embLeft.length) await moveLine(id, "qc");
     else await sb.from("order_lines").update({stage_status:"waiting"}).eq("id",id);
   }
   await sb.from("ext_jobs").update({status:"received",returned_at:today()}).eq("id",jobId);
   await logIt("ext_recv","ext_jobs",jobId, `${esc(j.kind)} — ${esc(j.vendor||"")}`);
+  if(_inStock) toast(isAr()?`دخل المخزون ${_inStock} قطعة`:`${_inStock} pcs in stock`, 3500);
   await refresh();
 }
 /* ===== أمر التنفيذ الخارجي — ورقة المصنع ===== */
@@ -10637,6 +10665,7 @@ async function sendFix(lineId){
       return;
     }
   }
+  await lineStockOut(l, (isAr()?"رجع للتصليح":"back for fix")+(reason?" — "+reason:""));
   if(isExternalLine(l)){
     /* منفَّذ برّا — يرجع للمشغل الخارجي مو لخياط عندنا */
     await sb.from("order_lines").update({stage:"ext", stage_status:"waiting", claimed_by:null,
