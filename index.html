@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.57:APPV-->
+<!--APPV:2026-08-13.58:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1259,13 +1259,25 @@ function tabStock(){
     const n=pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar"); if(n) return n;
     const s=ageN(a.size)-ageN(b.size); if(s) return s;
     return String(a.size).localeCompare(String(b.size)) || String(a.color).localeCompare(String(b.color),"ar"); };
-  const prodRow=c=>{ const pr=product(c.pid), b=prodBalance(c.pid,c.size,c.color);
-    return `<div class="lineitem"><div style="flex:1"><b>${esc(pname(pr))}</b>${isReadyProd(pr)?` <span class="chip" style="background:var(--wine-lt);color:var(--wine-dk);font-size:10px">${isAr()?"جاهز":"ready"}</span>`:""}
-      <span class="muted"> ${c.size?esc(c.size):""}${c.color?` · ${esc(c.color)}`:""} ${pr.sku?esc(pr.sku):""}</span></div>
-      <div style="text-align:end"><b style="color:${b<0?"var(--wine)":(b>0?"var(--green)":"var(--faint)")}">${Math.round(b*100)/100}</b>
-      <div><button class="btn btn-ghost" style="padding:4px 10px;font-size:12px"
-        onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}')">${isAr()?"حركة":"Move"}</button></div></div></div>`; };
-
+  /* كل موديل: عنوان باسمه وإجماليه، وتحته المقاسات وعدد كل مقاس */
+  const prodGroups=(list)=>{
+    const g=[]; list.forEach(c=>{ const last=g[g.length-1]; if(last && last.pid===c.pid) last.rows.push(c); else g.push({pid:c.pid, rows:[c]}); });
+    return g.map(x=>{ const pr=product(x.pid);
+      const tot=x.rows.reduce((a,c)=>a+prodBalance(c.pid,c.size,c.color),0);
+      return `<div class="card" style="padding:10px 12px;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:2px">
+          <div><b style="font-size:16px">${esc(pname(pr))}</b>${isReadyProd(pr)?` <span class="chip" style="background:var(--wine-lt);color:var(--wine-dk);font-size:10px">${isAr()?"جاهز":"ready"}</span>`:""}
+            ${pr.sku?`<span class="muted" style="font-size:11px"> ${esc(pr.sku)}</span>`:""}</div>
+          <div style="text-align:end"><b style="font-size:18px;color:${tot<0?"var(--wine)":(tot>0?"var(--green)":"var(--faint)")}">${Math.round(tot*100)/100}</b>
+            <div class="muted" style="font-size:10px">${isAr()?"الإجمالي":"total"}</div></div>
+        </div>
+        ${x.rows.map(sizeRow).join("")}</div>`; }).join("");
+  };
+  const sizeRow=c=>{ const b=prodBalance(c.pid,c.size,c.color);
+    return `<div class="lineitem" style="padding:5px 0"><div style="flex:1">${isAr()?"عمر":"age"} <b>${c.size?esc(c.size):"—"}</b>${c.color?` <span class="muted">· ${esc(c.color)}</span>`:""}</div>
+      <b style="min-width:40px;text-align:center;color:${b<0?"var(--wine)":(b>0?"var(--green)":"var(--faint)")}">${Math.round(b*100)/100}</b>
+      <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-inline-start:8px"
+        onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}')">${isAr()?"حركة":"Move"}</button></div>`; };
   el("tabbody").innerHTML=`
     <div class="pillrow" style="margin-bottom:12px">
       ${sub("mat", isAr()?"خامات وإكسسوارات":"Materials")}
@@ -1274,7 +1286,7 @@ function tabStock(){
     </div>
     ${low.length?`<div class="note-box" style="background:var(--wine-lt);color:var(--wine-dk)">⚠️ <b>${low.length}</b> ${isAr()?"خامة رصيدها بالسالب — صرفت أكثر مما استلمت":"materials negative"}</div>`:""}
     ${stTab==="mat"? (mats.length? mats.map(matRow).join("") : `<div class="empty">—</div>`)
-     : stTab==="fin"? (Object.keys(combos).length? Object.values(combos).sort(stockSort).map(prodRow).join("")
+     : stTab==="fin"? (Object.keys(combos).length? prodGroups(Object.values(combos).sort(stockSort))
         : `<div class="empty">${isAr()?"ما فيه قطع جاهزة بالمخزون. أضف من المنتجات ← حركة.":"None"}</div>`
         )+`<div class="card" style="margin-top:10px"><div class="title" style="font-size:15px">${isAr()?"أضف قطعة جاهزة للمخزون":"Add finished"}</div>
           <label>${isAr()?"المنتج":"Product"}</label>
@@ -1494,7 +1506,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.57";
+const APP_VERSION="2026-08-13.58";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
