@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.56:APPV-->
+<!--APPV:2026-08-13.57:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1253,6 +1253,12 @@ function tabStock(){
       if(!combos[k]) combos[k]={pid:p.id,size:sz,color:""};
     });
   });
+  /* الترتيب: اسم المنتج، ثم العمر بالأرقام (3، 4 … 12)، ثم اللون */
+  const ageN=(v)=>{ const x=parseFloat(toAsciiDigits(String(v||"")).replace(/[^0-9.]/g,"")); return isFinite(x)? x : 1e9; };
+  const stockSort=(a,b)=>{
+    const n=pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar"); if(n) return n;
+    const s=ageN(a.size)-ageN(b.size); if(s) return s;
+    return String(a.size).localeCompare(String(b.size)) || String(a.color).localeCompare(String(b.color),"ar"); };
   const prodRow=c=>{ const pr=product(c.pid), b=prodBalance(c.pid,c.size,c.color);
     return `<div class="lineitem"><div style="flex:1"><b>${esc(pname(pr))}</b>${isReadyProd(pr)?` <span class="chip" style="background:var(--wine-lt);color:var(--wine-dk);font-size:10px">${isAr()?"جاهز":"ready"}</span>`:""}
       <span class="muted"> ${c.size?esc(c.size):""}${c.color?` · ${esc(c.color)}`:""} ${pr.sku?esc(pr.sku):""}</span></div>
@@ -1268,7 +1274,7 @@ function tabStock(){
     </div>
     ${low.length?`<div class="note-box" style="background:var(--wine-lt);color:var(--wine-dk)">⚠️ <b>${low.length}</b> ${isAr()?"خامة رصيدها بالسالب — صرفت أكثر مما استلمت":"materials negative"}</div>`:""}
     ${stTab==="mat"? (mats.length? mats.map(matRow).join("") : `<div class="empty">—</div>`)
-     : stTab==="fin"? (Object.keys(combos).length? Object.values(combos).map(prodRow).join("")
+     : stTab==="fin"? (Object.keys(combos).length? Object.values(combos).sort(stockSort).map(prodRow).join("")
         : `<div class="empty">${isAr()?"ما فيه قطع جاهزة بالمخزون. أضف من المنتجات ← حركة.":"None"}</div>`
         )+`<div class="card" style="margin-top:10px"><div class="title" style="font-size:15px">${isAr()?"أضف قطعة جاهزة للمخزون":"Add finished"}</div>
           <label>${isAr()?"المنتج":"Product"}</label>
@@ -1488,7 +1494,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.56";
+const APP_VERSION="2026-08-13.57";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
