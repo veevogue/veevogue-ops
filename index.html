@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.54:APPV-->
+<!--APPV:2026-08-13.55:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1488,7 +1488,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.54";
+const APP_VERSION="2026-08-13.55";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -7730,6 +7730,7 @@ function showProductForm(pid){
     <div class="grid2"><div><label>${isAr()?"الاسم (عربي)":"Name (AR)"}</label><input id="p_name" value="${esc(p.name||"")}"></div>
     <div><label>${isAr()?"الاسم (إنجليزي)":"Name (EN)"}</label><input id="p_name_en" dir="ltr" value="${esc(p.name_en||"")}"></div></div>
     <label>${isAr()?"صور المنتج":"Images"}</label>
+    <div class="muted" style="font-size:11px">${isAr()?"الصورة الرئيسية تطلع بكروت المنتج وجدول القياسات وكل مكان — اضغط ★ على أي صورة تخليها الرئيسية. صور التصوير ارفعها هني وما تمسحها تحديثات التصميم.":"The main image is used everywhere — tap ★ to set it."}</div>
     <div class="imgrow" id="pimgRow"></div>
     <input type="file" id="p_imgs" accept="image/*" multiple>
     ${RDY?"":`<label>${isAr()?"ملفات الباترون":"Patterns"}</label>
@@ -8120,29 +8121,37 @@ function scCard(o){
     <div class="sc-brand">VEEVOGUE</div>
   </div>`;
 }
-function scUnit(pid){ return window._scUnit || chartUnitOf(product(pid)); }
+/* جدول الموقع: دايماً بالإنش، من جدول المنتج نفسه، ومقرّب لأعلى نصف إنش — ما تطلع كسور للزبون */
+function chartSite(chart, from){
+  const out={};
+  Object.keys(chart||{}).forEach(sz=>{ out[sz]={};
+    Object.keys(chart[sz]||{}).forEach(k=>{
+      const v=chart[sz][k]; const t=(v==null)? "" : String(v).trim();
+      if(t===""){ out[sz][k]=""; return; }
+      const inch=(from==="cm")? convMeas(t, "cm", "inch", true) : t;
+      out[sz][k]=eachNum(inch, (one_)=>{ const x=parseFloat(toAsciiDigits(one_));
+        if(!isFinite(x)) return one_;
+        return String(Math.ceil(x*2-1e-9)/2); });
+    }); });
+  return out;
+}
 function scStage(pid, o, img){
   const {p, ages, rows}=scData(pid);
-  const u=chartUnitOf(p), to=scUnit(pid);
   return scCard({id:"scStage", eyebrow:o.eyebrow, title:o.title, sub:o.sub, badge:o.badge,
     ageLabel:o.ageLabel, rows, ages,
-    chart:chartExport(p.size_chart||{}, u, to),   /* بوحدة المنتج، أو اللي حوّلت لها */
+    chart:chartSite(p.size_chart||{}, chartUnitOf(p)),
     img:img||pimg(p)});
 }
 function scOpts(pid){
-  const cm=scUnit(pid)==="cm";
-  return {eyebrow:"SIZE GUIDE", ageLabel:"AGE",
-          sub:"size chart · "+(cm?"cm":"inch"),
-          title:(el("sc_title")?.value)||"",
-          badge:cm?"MEASUREMENTS IN CM":"MEASUREMENTS IN INCHES"};
+  return {eyebrow:"SIZE GUIDE", ageLabel:"AGE", sub:"size chart · inch",
+          title:(el("sc_title")?.value)||"", badge:"MEASUREMENTS IN INCHES"};
 }
 function sizeChartSheet(pid){
   const p=product(pid);
-  window._scUnit=chartUnitOf(p); window._scRows=null;
+  window._scRows=null;
   const {ages, all}=scData(pid);
   if(!ages.length) return alert(isAr()?"ما فيه أعمار في جدول القياسات":"No sizes in the chart");
   if(!all.length) return alert(isAr()?"ما فيه صفوف قياس مختارة":"No measurement rows");
-  const u=window._scUnit;
   openSheet(`<div class="title">${I.ruler} ${isAr()?"جدول القياسات للنشر":"Size chart image"}</div>
     <div class="sc-prev" id="scPrev" onclick="scOpen('${pid}')"></div>
     <div class="muted" style="font-size:11px;text-align:center;margin-top:-4px">${isAr()
@@ -8150,9 +8159,7 @@ function sizeChartSheet(pid){
       :"Tap to open full size — long-press to save"}</div>
     <div class="grid2">
       <div><label>${isAr()?"العنوان":"Title"}</label><input id="sc_title" value="${esc(p.name_en||p.name||"")}" oninput="scRefresh('${pid}')"></div>
-      <div><label>${isAr()?"الوحدة":"Unit"}</label><select id="sc_unit" onchange="window._scUnit=this.value;scRefresh('${pid}')">
-        <option value="inch" ${u==="inch"?"selected":""}>${isAr()?"إنش":"inch"}</option>
-        <option value="cm" ${u==="cm"?"selected":""}>${isAr()?"سنتيمتر":"cm"}</option></select></div>
+      <div><label>${isAr()?"الوحدة":"Unit"}</label><div class="muted" style="padding:10px 0;font-size:13px">${isAr()?"إنش — مقرّب لأعلى نص":"inch — rounded up to ½"}</div></div>
     </div>
     <details id="scRowsBox" style="margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:14px">${isAr()?"بنود الجدول":"Rows"} <span class="muted" id="scRowsN" style="font-weight:400;font-size:12px"></span></summary>
@@ -8498,11 +8505,15 @@ function addCustomAge(){
 }
 function redrawPimgs(){
   const box=el("pimgRow"); if(!box) return;
-  box.innerHTML=(window._pimgs||[]).map((u,i)=>`<div class="imgwrap">
-    <img class="thumb" src="${esc(u)}" onclick="viewImg('${esc(u)}')">
-    <button class="rm" onclick="event.stopPropagation();rmProdImg(${i})">✕</button></div>`).join("");
+  box.innerHTML=(window._pimgs||[]).map((u,i)=>`<div class="imgwrap" style="position:relative">
+    <img class="thumb" src="${esc(u)}" onclick="viewImg('${esc(u)}')" style="${i===0?"outline:2px solid var(--wine);outline-offset:1px":""}">
+    <button class="rm" onclick="event.stopPropagation();rmProdImg(${i})">✕</button>
+    ${i===0? `<span style="position:absolute;bottom:2px;inset-inline-start:2px;background:var(--wine);color:#fff;font-size:9px;border-radius:6px;padding:1px 5px">${isAr()?"رئيسية":"main"}</span>`
+           : `<button type="button" onclick="event.stopPropagation();mainProdImg(${i})" title="${isAr()?"اجعلها الرئيسية":"Make main"}" style="position:absolute;bottom:2px;inset-inline-start:2px;background:#fff;border:1px solid var(--line);border-radius:6px;font-size:10px;padding:0 5px;cursor:pointer">★</button>`}</div>`).join("");
 }
 function rmProdImg(i){ window._pimgs.splice(i,1); redrawPimgs(); }
+/* الصورة الرئيسية = أول صورة: تطلع بكروت المنتج وجدول القياسات وكل مكان */
+function mainProdImg(i){ const u=window._pimgs.splice(i,1)[0]; if(u) window._pimgs.unshift(u); redrawPimgs(); }
 function redrawPats(){
   const box=el("ppatRow"); if(!box) return;
   box.innerHTML=(window._ppats||[]).filter(Boolean).map((x,i)=>`<span class="chip">${I.file} ${esc(x.name)}
@@ -8959,7 +8970,12 @@ async function syncDesignToProduct(id){
   if(d.size_chart && Object.keys(d.size_chart).length
      && JSON.stringify(d.size_chart)!==JSON.stringify(pr.size_chart||{})) patch.size_chart=d.size_chart;
   if(chartUnitOf(d)!==chartUnitOf(pr)) patch.chart_unit=chartUnitOf(d);
-  const imgs=[...(d.sketches||[]),...(d.refs||[]),...(d.mood||[])].slice(0,6);
+  /* صور التصميم + الصور اللي رفعتها على المنتج نفسه (تصوير) — والرئيسية اللي اخترتها تظل أول */
+  const dImgs=[...(d.sketches||[]),...(d.refs||[]),...(d.mood||[])].filter(Boolean).slice(0,6);
+  const own=(pr.images||[]).filter(u=>/\/files\/products\//.test(String(u)));
+  let imgs=[...own, ...dImgs.filter(u=>own.indexOf(u)<0)];
+  const main=(pr.images||[])[0];
+  if(main && imgs.indexOf(main)>0){ imgs=[main, ...imgs.filter(u=>u!==main)]; }
   if(imgs.length && JSON.stringify(imgs)!==JSON.stringify(pr.images||[])) patch.images=imgs;
   if(d.patterns && JSON.stringify(d.patterns)!==JSON.stringify(pr.patterns||[])) patch.patterns=d.patterns;
   if(!Object.keys(patch).length) return;
