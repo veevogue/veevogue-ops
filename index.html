@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.59:APPV-->
+<!--APPV:2026-08-13.60:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1506,7 +1506,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.59";
+const APP_VERSION="2026-08-13.60";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -8164,7 +8164,7 @@ function scCard(o){
     <div class="sc-brand">VEEVOGUE</div>
   </div>`;
 }
-/* جدول الموقع: دايماً بالإنش، من جدول المنتج نفسه، ومقرّب لأعلى نصف إنش — ما تطلع كسور للزبون */
+/* جدول الموقع: دايماً بالإنش، من جدول المنتج نفسه، وكل رقم يتقرّب لأعلى رقم صحيح — ما تطلع ولا كسور للزبون */
 function chartSite(chart, from){
   const out={};
   Object.keys(chart||{}).forEach(sz=>{ out[sz]={};
@@ -8174,7 +8174,7 @@ function chartSite(chart, from){
       const inch=(from==="cm")? convMeas(t, "cm", "inch", true) : t;
       out[sz][k]=eachNum(inch, (one_)=>{ const x=parseFloat(toAsciiDigits(one_));
         if(!isFinite(x)) return one_;
-        return String(Math.ceil(x*2-1e-9)/2); });
+        return String(Math.ceil(x-1e-9)); });
     }); });
   return out;
 }
@@ -8202,7 +8202,7 @@ function sizeChartSheet(pid){
       :"Tap to open full size — long-press to save"}</div>
     <div class="grid2">
       <div><label>${isAr()?"العنوان":"Title"}</label><input id="sc_title" value="${esc(p.name_en||p.name||"")}" oninput="scRefresh('${pid}')"></div>
-      <div><label>${isAr()?"الوحدة":"Unit"}</label><div class="muted" style="padding:10px 0;font-size:13px">${isAr()?"إنش — مقرّب لأعلى نص":"inch — rounded up to ½"}</div></div>
+      <div><label>${isAr()?"الوحدة":"Unit"}</label><div class="muted" style="padding:10px 0;font-size:13px">${isAr()?"إنش — مقرّب لأعلى رقم صحيح":"inch — rounded up to whole"}</div></div>
     </div>
     <details id="scRowsBox" style="margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:14px">${isAr()?"بنود الجدول":"Rows"} <span class="muted" id="scRowsN" style="font-weight:400;font-size:12px"></span></summary>
