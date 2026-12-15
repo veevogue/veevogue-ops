@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.58:APPV-->
+<!--APPV:2026-08-13.59:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1506,7 +1506,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.58";
+const APP_VERSION="2026-08-13.59";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -7774,7 +7774,8 @@ function showProductForm(pid){
     <label>${isAr()?"صور المنتج":"Images"}</label>
     <div class="muted" style="font-size:11px">${isAr()?"الصورة الرئيسية تطلع بكروت المنتج وجدول القياسات وكل مكان — اضغط ★ على أي صورة تخليها الرئيسية. صور التصوير ارفعها هني وما تمسحها تحديثات التصميم.":"The main image is used everywhere — tap ★ to set it."}</div>
     <div class="imgrow" id="pimgRow"></div>
-    <input type="file" id="p_imgs" accept="image/*" multiple>
+    <input type="file" id="p_imgs" accept="image/*" multiple onchange="prodImgsPick(this)">
+    <div id="pimgMsg" class="muted" style="font-size:12px;min-height:16px"></div>
     ${RDY?"":`<label>${isAr()?"ملفات الباترون":"Patterns"}</label>
     <div class="pillrow" id="ppatRow"></div>
     <input type="file" id="p_pats" multiple>`}
@@ -8553,9 +8554,31 @@ function redrawPimgs(){
     ${i===0? `<span style="position:absolute;bottom:2px;inset-inline-start:2px;background:var(--wine);color:#fff;font-size:9px;border-radius:6px;padding:1px 5px">${isAr()?"رئيسية":"main"}</span>`
            : `<button type="button" onclick="event.stopPropagation();mainProdImg(${i})" title="${isAr()?"اجعلها الرئيسية":"Make main"}" style="position:absolute;bottom:2px;inset-inline-start:2px;background:#fff;border:1px solid var(--line);border-radius:6px;font-size:10px;padding:0 5px;cursor:pointer">★</button>`}</div>`).join("");
 }
-function rmProdImg(i){ window._pimgs.splice(i,1); redrawPimgs(); }
+function rmProdImg(i){ window._pimgs.splice(i,1); redrawPimgs(); prodImgsPersist(); }
+/* الصورة ترتفع أول ما تختارها وتطلع جدامك — وتنحفظ على المنتج على طول،
+   حتى لو سكّرت الشاشة بدون «حفظ». قبل كانت ترتفع بس مع الحفظ وما يبين لك شي. */
+async function prodImgsPick(inp){
+  const files=[...((inp&&inp.files)||[])]; if(!files.length) return;
+  const msg=el("pimgMsg"); let ok=0;
+  for(let i=0;i<files.length;i++){
+    if(msg) msg.textContent=(isAr()?"جاري رفع الصورة ":"Uploading ")+(i+1)+" / "+files.length+"…";
+    let u=null;
+    try{ u=await uploadFile(files[i],"products"); }catch(e){ alert((isAr()?"فشل الرفع: ":"Upload failed: ")+((e&&e.message)||e)); }
+    if(u){ window._pimgs=window._pimgs||[]; window._pimgs.push(u); ok++; redrawPimgs(); }
+  }
+  inp.value="";
+  if(ok) await prodImgsPersist();
+  if(msg) msg.textContent= ok? (isAr()?`انرفعت ${ok} صورة ✓`:`${ok} uploaded ✓`) : (isAr()?"ما انرفعت — جرّب مرة ثانية":"Upload failed");
+}
+async function prodImgsPersist(){
+  if(!editProductId) return;   /* منتج جديد: تنحفظ مع «حفظ» */
+  const imgs=[...(window._pimgs||[])];
+  const {error}=await sb.from("products").update({images:imgs}).eq("id",editProductId);
+  if(error && !/queued/i.test(error.message||"")){ alert((isAr()?"ما انحفظت الصورة على المنتج: ":"Could not save image: ")+error.message); return; }
+  const pr=(DB.products||[]).find(x=>x.id===editProductId); if(pr){ pr.images=imgs; cacheDB(); }
+}
 /* الصورة الرئيسية = أول صورة: تطلع بكروت المنتج وجدول القياسات وكل مكان */
-function mainProdImg(i){ const u=window._pimgs.splice(i,1)[0]; if(u) window._pimgs.unshift(u); redrawPimgs(); }
+function mainProdImg(i){ const u=window._pimgs.splice(i,1)[0]; if(u) window._pimgs.unshift(u); redrawPimgs(); prodImgsPersist(); }
 function redrawPats(){
   const box=el("ppatRow"); if(!box) return;
   box.innerHTML=(window._ppats||[]).filter(Boolean).map((x,i)=>`<span class="chip">${I.file} ${esc(x.name)}
@@ -8692,8 +8715,9 @@ async function saveProduct(){
     if(row.price_per==="carton" && !(row.pack_size>0))
       return alert(isAr()?"اكتب كم حبة في الكرتون":"How many pieces per carton?");
   }
-  if(editProductId) await sb.from("products").update(row).eq("id",editProductId);
-  else await sb.from("products").insert(row);
+  const {error:_pe} = editProductId? await sb.from("products").update(row).eq("id",editProductId)
+                                    : await sb.from("products").insert(row);
+  if(_pe && !/queued/i.test(_pe.message||"")) return alert((isAr()?"ما انحفظ المنتج: ":"Save failed: ")+_pe.message);
   if(editProductId){ const pr=(DB.products||[]).find(x=>x.id===editProductId); if(pr) Object.assign(pr,row);
     await syncProductToDesign(editProductId); }
   window._pReady=false;
