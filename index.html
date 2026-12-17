@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.60:APPV-->
+<!--APPV:2026-08-13.61:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1506,7 +1506,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.60";
+const APP_VERSION="2026-08-13.61";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -5964,13 +5964,41 @@ async function imgToDataURI(url, max){
     return c.toDataURL("image/jpeg",0.85);
   }catch(e){ return null; }
 }
-async function poSend(gidEnc, lang){
+/* طلب جديد = ما انرسل ولا اندفع ولا استُلم — هذا اللي يروح بورقة المورّد */
+function poIsNew(po, pm){
+  if(poLocked(po)) return false;
+  const p=(pm||poPaidMap())[po.id]; return !(p && p.kwd>0);
+}
+async function poSendMark(gidEnc){
+  const ids=window._sendIds||[]; if(!ids.length) return;
+  if(!confirm(isAr()?`تعلّم ${ids.length} طلب إنه انرسل للمورّد؟ ما راح يطلعون بالإرسال الجاي.`:`Mark ${ids.length} as sent?`)) return;
+  for(const id of ids){
+    await sb.from("purchases").update({deliver_status:"sent"}).eq("id",id);
+    const po=(DB.purchases||[]).find(x=>x.id===id); if(po) po.deliver_status="sent";
+  }
+  cacheDB(); window._sendAll=false; closeSheet(); render();
+  toast(isAr()?"انعلّمت أُرسلت ✓":"Marked sent ✓", 2500);
+}
+async function poSend(gidEnc, lang, all){
   lang = lang || reqLangDefault();
+  if(all!==undefined) window._sendAll=!!all;
+  if(window._manGid!==gidEnc && all===undefined) window._sendAll=false;
   window._manLang = lang; window._manGid = gidEnc;
   const gid=decodeURIComponent(gidEnc); let rows, sup=null, name;
   if(gid.indexOf("name:")===0){ name=gid.slice(5); rows=(DB.purchases||[]).filter(x=>(x.channel||"local")===chChannel && poLive(x) && !x.supplier_id && (x.supplier_name||"—")===name); }
   else { sup=(DB.suppliers||[]).find(s=>s.id===gid)||null; name=sup?sup.name:""; rows=(DB.purchases||[]).filter(x=>(x.channel||"local")===chChannel && poLive(x) && x.supplier_id===gid); }
   if(!rows.length) return;
+  /* الافتراضي: الطلبات الجديدة بس — القديمة (المُرسلة/المدفوعة/المستلمة) ما تتكرر بالورقة */
+  const _pm=poPaidMap(), _allN=rows.length;
+  if(!window._sendAll){
+    const fresh=rows.filter(x=>poIsNew(x,_pm));
+    if(!fresh.length){
+      if(!confirm(isAr()?"ما فيه طلبات جديدة لهالمورّد — كلها انرسلت أو اندفعت.\n\nتبي تطلّع ورقة بكل الطلبات؟":"No new orders. Show all?")) return;
+      window._sendAll=true;
+    } else rows=fresh;
+  }
+  window._sendIds=rows.filter(x=>poIsNew(x,_pm)).map(x=>x.id);
+  const _nNew=rows.length;
   /* المورّد يهمّه الإجمالي — نفس الخام بنفس الوحدة والسعر يندمج بسطر واحد.
      الفصل حسب الكولكشن داخلي للتكلفة فقط. */
   rows = (function(list){
@@ -6028,13 +6056,21 @@ async function poSend(gidEnc, lang){
   const ph2=phoneStr(sup.phone).split("·")[0].replace(/[^0-9]/g,"");
   const wa = ph2? `https://wa.me/${ph2}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
   const langBtn=(code,label)=>`<button class="btn ${lang===code?'btn-ink':'btn-ghost'}" style="padding:5px 12px;font-size:12px" onclick="poSend('${gidEnc}','${code}')">${label}</button>`;
+  const allMode=!!window._sendAll;
   openSheet(`<div class="title">${isAr()?"طلب المورد":"Supplier order"}</div>
     <div class="pillrow" style="margin-bottom:8px">${langBtn("ar","عربي")}${langBtn("zh","中文")}${langBtn("en","English")}</div>
+    <div class="note-box" style="font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span>${allMode? (isAr()?`كل الطلبات (${_allN})`:`All orders (${_allN})`)
+                     : (isAr()?`الطلبات الجديدة بس (${_nNew} من ${_allN})`:`New only (${_nNew} of ${_allN})`)}</span>
+      <button class="btn btn-ghost" style="width:auto;padding:4px 10px;font-size:12px" onclick="poSend('${gidEnc}','${lang}',${allMode?"false":"true"})">${allMode?(isAr()?"الجديدة بس":"New only"):(isAr()?"كل الطلبات":"Show all")}</button>
+    </div>
     ${html}
     <button class="btn btn-ink btn-big" style="margin-top:10px" onclick="poManifestSaveImg(this)">${isAr()?"⤓ حفظ صورة (جودة عالية)":"Save image"}</button>
     <button class="btn btn-line btn-big" onclick="poManifestPrint()">${isAr()?"طباعة / حفظ PDF":"Print / Save PDF"}</button>
     <button class="btn btn-line btn-big" onclick="poCopyMsg2()">${isAr()?"نسخ النص (لوي تشات)":"Copy text"}</button>
-    <a class="btn btn-ok btn-big" style="text-align:center;display:block;text-decoration:none" href="${wa}" target="_blank" rel="noopener">${isAr()?"إرسال عبر واتساب":"WhatsApp"}</a>`);
+    <a class="btn btn-ok btn-big" style="text-align:center;display:block;text-decoration:none" href="${wa}" target="_blank" rel="noopener">${isAr()?"إرسال عبر واتساب":"WhatsApp"}</a>
+    ${(window._sendIds||[]).length?`<button class="btn btn-line btn-big" onclick="poSendMark('${gidEnc}')">✓ ${isAr()?`أرسلتها — علّم ${(window._sendIds||[]).length} طلب «أُرسل»`:"Mark as sent"}</button>
+    <div class="muted" style="font-size:11px;text-align:center">${isAr()?"بعدها ما تطلع بالإرسال الجاي، وكميتها ما تتغيّر تلقائياً.":"They won't appear in the next send."}</div>`:""}`);
 }
 async function poManifestSaveImg(btn){
   const node=el("poManifest"); if(!node) return;
@@ -7138,21 +7174,33 @@ async function createPOsFromOrder(orderId, opts){
   });
 
   const existing=[...posOfOrder(orderId), ...posOfOrderReady(orderId)];
-  const locked=existing.filter(x=>x.status!=="planned" || (x.pay_log||[]).length);
+  /* محمي = مُرسل أو مدفوع (حتى بدفعات المورّد) أو مستلم — ما ينمسح وكميته تنخصم */
+  const _ppm=poPaidMap();
+  const locked=existing.filter(x=>poLocked(x) || (_ppm[x.id] && _ppm[x.id].kwd>0));
   const replaceable=existing.filter(x=>!locked.some(y=>y.id===x.id));
   if(existing.length){
     const msg=isAr()
-      ? `فيه ${existing.length} أمر شراء مولّد لهذا الأمر.\n${locked.length?`${locked.length} منها مدفوع أو مُرسل — ما راح تنمس.\n`:""}نعيد توليد ${replaceable.length}؟`
+      ? `فيه ${existing.length} أمر شراء مولّد لهذا الأمر.\n${locked.length?`${locked.length} منها مدفوع أو مُرسل — ما راح تنمس، وكميتها تنخصم: يطلع بس الناقص (تكملة).\n`:""}نعيد توليد ${replaceable.length}؟`
       : `${existing.length} POs exist. Regenerate ${replaceable.length}?`;
     if(!ask(msg)) return;
   }
 
   const tr=activeTrip();
-  const rows=[]; let skipped=0, noCol=0, covered=0, fromStock=0;
-  /* المخزون أولاً: اللي عندك ينخصم من الاحتياج، والباقي بس يتحوّل أمر شراء */
+  const rows=[]; let skipped=0, noCol=0, covered=0, fromStock=0, topups=0, byOrdered=0;
+  /* اللي انطلب قبل (مُرسل/مدفوع/مستلم) ينخصم من الاحتياج — فإعادة التوليد بعد تعديل
+     التصميم تطلّع «تكملة» بالناقص بس، وما تكرر خام اشتريته. بوحدة الاستهلاك (متر/حبة). */
+  const orderedQ={}, recvFromLocked={};
+  locked.filter(x=>x.stage==="production" && x.material_id).forEach(x=>{
+    const k=(x.collection_id||"__none")+"|"+x.material_id;
+    const q=Number(x.buy_qty)||0;
+    orderedQ[k]=(orderedQ[k]||0)+(x.buy_unit==="yard"? q*YARD : q);
+    if(x.received_qty) recvFromLocked[x.material_id]=(recvFromLocked[x.material_id]||0)+(Number(x.received_qty)||0);
+  });
+  /* المخزون أولاً: اللي عندك ينخصم من الاحتياج، والباقي بس يتحوّل أمر شراء.
+     اللي استلمته من أوامر هذا الطلب نفسه محسوب فوق، فما ينخصم مرتين. */
   const stockLeft={};
   Object.values(needByCol).forEach(bag=>Object.keys(bag).forEach(mid=>{
-    if(stockLeft[mid]===undefined) stockLeft[mid]=Math.max(0, matBalance(mid));
+    if(stockLeft[mid]===undefined) stockLeft[mid]=Math.max(0, matBalance(mid)-(recvFromLocked[mid]||0));
   }));
   Object.entries(needByCol).forEach(([col,bag])=>{
     const colId = col==="__none"? null : col;
@@ -7161,12 +7209,16 @@ async function createPOsFromOrder(orderId, opts){
       const sup = m.supplier_id? (DB.suppliers||[]).find(s=>s.id===m.supplier_id):null;
       if(!sup){ skipped++; return; }                    /* يحتاج مورّد — يبقى بقائمة البحث */
       const isMeter=(m.unit||"")==="متر";
-      const withMarginRaw=rawQ*(1+matMarginPct(m));
+      const already=orderedQ[col+"|"+mid]||0;
+      const withMarginAll=rawQ*(1+matMarginPct(m));
+      const withMarginRaw=Math.max(0, withMarginAll-already);   /* الناقص فوق اللي انطلب قبل */
+      if(already>0 && withMarginRaw<=0.0001){ byOrdered++; return; }
       const use=Math.min(stockLeft[mid]||0, withMarginRaw);   /* نغطّي من الرصيد */
       stockLeft[mid]=(stockLeft[mid]||0)-use;
       if(use>0) fromStock+=1;
       const withMargin=withMarginRaw-use;
       if(withMargin<=0.0001){ covered++; return; }            /* المخزون يغطيه كاملاً */
+      const isTopup=already>0; if(isTopup) topups++;
       if(!colId) noCol++;
       const ck = sup.channel || chChannel || "china";
       /* وحدة الشراء = الوحدة المسجّلة بسعر العينة — هي اللي اتفقنا عليها مع المحل
@@ -7181,7 +7233,8 @@ async function createPOsFromOrder(orderId, opts){
         supplier_id:sup.id, supplier_name:sup.name||null, material_id:m.id, fabric_name:m.name||null,
         kind:isMeter?"fabric":"accessory", unit:buy_unit, buy_unit, buy_qty, plan_meters, qty_yd, plan_qty,
         unit_price:matPriceIn(m, buy_unit), currency:chan(ck).currency||"KWD",
-        deliver_status:"ordered", pay_log:[], status:"planned", stage:"production"});
+        deliver_status:"ordered", pay_log:[], status:"planned", stage:"production",
+        note: isTopup? (isAr()?"تكملة — تعديل على التصميم":"Top-up — design change") : null});
     });
   });
 
@@ -7218,6 +7271,9 @@ async function createPOsFromOrder(orderId, opts){
     });
   }
 
+  if(!rows.length && byOrdered && !skipped){ say(isAr()
+    ? `ما فيه شي ناقص — اللي انطلب قبل يغطّي الاحتياج (${byOrdered} خام).`
+    : "Nothing missing — existing orders cover it."); return; }
   if(!rows.length){ say(isAr()
     ? ((covered||rdyCovered) && !skipped && !rdySkipped
         ? `ما احتجنا أوامر شراء — المخزون يغطّي كل بنود هذا الأمر (${covered+rdyCovered} بند).`
@@ -7242,6 +7298,8 @@ async function createPOsFromOrder(orderId, opts){
       + ((nTail&&rdyRows)? `\n\n🧵 تفصال (خامات): ${nTail}\n📦 جاهز (قطع): ${rdyRows}` : (rdyRows?`\n\n📦 كلها أوامر جاهز.`:""))
       + (fromStock? `\n\n📦 ${fromStock} بند انخصم جزء منه من المخزون${covered?` — و${covered} بند المخزون غطّاه بالكامل فما طلع له أمر.`:"."}`
                   : (covered? `\n\n📦 ${covered} بند المخزون غطّاه بالكامل فما طلع له أمر.`:""))
+      + (topups? `\n\n➕ ${topups} أمر «تكملة» بالناقص بس فوق اللي انطلب قبل.`:"")
+      + (byOrdered? `\n\n✓ ${byOrdered} خام اللي انطلب قبل يغطّيه — ما طلع له أمر.`:"")
       + (rdyCovered? `\n\n📦 ${rdyCovered} بند جاهز مغطّى من مخزونك — ما طلع له أمر.`:"")
       + (skipped? `\n\n🔍 ${skipped} خامة بدون مورّد — باقية بقائمة البحث.`:"")
       + (rdySkipped? `\n\n⚠️ ${rdySkipped} قطعة جاهزة بدون مورّد — حدّده من بطاقة المنتج.`:"")
@@ -11246,7 +11304,7 @@ async function wDone(lineId, partId){
   const STUCK_MS = 25000;   /* عملية علقت أكثر من ذلك: نحرّرها بدل ما يموت الزر للأبد */
   const GUARDED = ["saveOrder","poSave","sampleSave","supSave","saveProduct","saveCollection",
     "newDesign","expSave","saveMaterial","saveWorker","scSave","scOpen","tripSave","fxSaveManual",
-    "poFromSample","poPaySupAdd","wsPayAdd","logisticsPayAdd","poEditQtySave","poPayAdd","approveDesignPurchase","finishApprove",
+    "poFromSample","poPaySupAdd","wsPayAdd","logisticsPayAdd","poSendMark","poEditQtySave","poPayAdd","approveDesignPurchase","finishApprove",
     "jobSaveImg","shootDone","addReason","chkAdd","addDesignPattern","addDesignFiles","addDesignNote",
     "sendToSample","backToSample","closeOrder","cancelOrder","saveSettings","saveChannels","saveLineEdit",
     "gateSubmit","captureSamplePhoto","smpAddPhotos","smpAddCard","supAddCard","supApprove",
