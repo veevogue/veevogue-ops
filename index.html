@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.66:APPV-->
+<!--APPV:2026-08-13.67:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1309,19 +1309,21 @@ function fulAvail(loc){
     .sort((a,b)=>pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar") || ageN(a.size)-ageN(b.size));
 }
 /* ===== اختيار المنتجات: تختار المنتج فتنحط كل أعماره، وتشيل اللي ما تبيه ===== */
-function selHTML(vars, withQty){
+/* pick=true: اختيار المنتج يفتح نافذة تختار منها الأعمار (للملصقات) بدل ما ينحطون كلهم */
+function selNorm(x){ return toAsciiDigits(String(x||"")).toLowerCase().replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/[\s\-_/]+/g,""); }
+function selHTML(vars, withQty, pick){
   const groups=[]; vars.forEach(c=>{ const g=groups[groups.length-1]; if(g&&g.pid===c.pid) g.rows.push(c); else groups.push({pid:c.pid,rows:[c]}); });
   return groups.map(g=>{ const pr=product(g.pid); const im=pimg(pr);
-    return `<div class="card" style="padding:8px 12px;margin-bottom:6px">
+    return `<div class="card sg" data-pid="${g.pid}" data-q="${esc(selNorm([pr.name,pr.name_en,pr.sku].join(" ")))}" style="padding:8px 12px;margin-bottom:6px">
     <label style="display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:400">
-      <input type="checkbox" class="sp" data-pid="${g.pid}" onchange="selProd(this)" style="width:20px;height:20px;margin:0">
+      <input type="checkbox" class="sp" data-pid="${g.pid}" onchange="${pick?"selPick(this)":"selProd(this)"}" style="width:20px;height:20px;margin:0">
       ${im?`<img src="${esc(im)}" style="width:34px;height:34px;border-radius:6px;object-fit:cover">`:""}
       <div style="flex:1;min-width:0"><b>${esc(pname(pr))}</b> <span class="muted" style="font-family:Arial;font-size:11px">${esc(pr.sku||"")}</span>
         <div class="muted" style="font-size:11px">${g.rows.length} ${isAr()?(g.rows.length>2&&g.rows.length<11?"أعمار":"عمر"):"sizes"}${withQty?` · ${g.rows.reduce((a,c)=>a+(c.bal||0),0)} ${isAr()?"قطعة":"pcs"}`:""}</div></div></label>
     <div class="srows" data-pid="${g.pid}" style="display:none;margin-top:4px;border-top:1px solid var(--line)">
       ${g.rows.map(c=>`<div class="lineitem" style="padding:3px 0">
         <label style="display:flex;align-items:center;gap:8px;margin:0;flex:1;cursor:pointer;font-weight:400">
-          <input type="checkbox" class="sa" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal||0}" onchange="selAge(this)" style="width:18px;height:18px;margin:0">
+          <input type="checkbox" class="sa" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal||0}" data-def="${(c.bal>0)? c.bal : (pick? 1 : "")}" onchange="selAge(this)" style="width:18px;height:18px;margin:0">
           <span>${isAr()?"عمر":"age"} <b>${esc(c.size||"—")}</b>${c.color?` · ${esc(c.color)}`:""}</span>
           <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr">${esc(variantSku(pr,c.size))}</span></label>
         ${withQty?`<span class="muted" style="font-size:12px;min-width:30px;text-align:center">${Math.round((c.bal||0)*100)/100}</span>
@@ -1333,11 +1335,41 @@ function _selSib(x, cls){ return document.querySelector(`.${cls}[data-pid="${x.d
 function selProd(cb){
   const box=document.querySelector(`.srows[data-pid="${cb.dataset.pid}"]`); if(box) box.style.display=cb.checked?"":"none";
   document.querySelectorAll(`.sa[data-pid="${cb.dataset.pid}"]`).forEach(a=>{ a.checked=cb.checked;
-    const q=_selSib(a,"fq"); if(q) q.value= cb.checked? (Number(a.dataset.max)||"") : ""; });
+    const q=_selSib(a,"fq"); if(q) q.value= cb.checked? (a.dataset.def||"") : ""; });
   selCount();
 }
+/* نافذة اختيار الأعمار */
+function selPick(cb){
+  if(!cb.checked){ selProd(cb); return; }
+  cb.checked=false;
+  const pid=cb.dataset.pid, pr=product(pid);
+  const ages=[...document.querySelectorAll(`.sa[data-pid="${pid}"]`)];
+  openSheet2(`<div class="title">${esc(pname(pr))} <span class="muted" style="font-family:Arial;font-size:12px">${esc(pr.sku||"")}</span></div>
+    <button class="btn btn-wine btn-big" onclick="selPickApply('${pid}',true)">${isAr()?"كل الأعمار":"All sizes"} (${ages.length})</button>
+    <div class="sechead" style="margin-top:12px">${isAr()?"أو اختر الأعمار اللي تبيها":"Or pick sizes"}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px">
+      ${ages.map(a=>`<label style="display:flex;align-items:center;gap:6px;margin:0;padding:8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:400">
+        <input type="checkbox" class="pa" data-size="${esc(a.dataset.size)}" data-color="${esc(a.dataset.color)}" style="width:18px;height:18px;margin:0">
+        <span><b>${esc(a.dataset.size||"—")}</b>${a.dataset.color?` · ${esc(a.dataset.color)}`:""}<br><span class="muted" style="font-size:10px">${isAr()?"عندنا":"stock"} ${Number(a.dataset.max)||0}</span></span></label>`).join("")}
+    </div>
+    <button class="btn btn-ghost btn-big" style="margin-top:10px" onclick="selPickApply('${pid}',false)">${I.done} ${isAr()?"تم":"Done"}</button>`);
+}
+function selPickApply(pid, all){
+  const want=all? null : [...document.querySelectorAll("#ov2 .pa")].filter(x=>x.checked).map(x=>`${x.dataset.size}|${x.dataset.color}`);
+  if(want && !want.length) return alert(isAr()?"اختر عمر واحد على الأقل":"Pick at least one size");
+  document.querySelectorAll(`.sa[data-pid="${pid}"]`).forEach(a=>{
+    a.checked= !want || want.indexOf(`${a.dataset.size||""}|${a.dataset.color||""}`)>=0;
+    const q=_selSib(a,"fq"); if(q) q.value= a.checked? (a.dataset.def||"") : ""; });
+  const sp=document.querySelector(`.sp[data-pid="${pid}"]`); if(sp) sp.checked=true;
+  const box=document.querySelector(`.srows[data-pid="${pid}"]`); if(box) box.style.display="";
+  closeSheet2(); selCount();
+}
+function selFilter(v){
+  const q=selNorm(v);
+  document.querySelectorAll(".sg").forEach(c=>{ c.style.display= (!q || (c.dataset.q||"").indexOf(q)>=0)? "" : "none"; });
+}
 function selAge(a){
-  const q=_selSib(a,"fq"); if(q) q.value= a.checked? (q.value||Number(a.dataset.max)||"") : "";
+  const q=_selSib(a,"fq"); if(q) q.value= a.checked? (q.value||a.dataset.def||"") : "";
   const any=[...document.querySelectorAll(`.sa[data-pid="${a.dataset.pid}"]`)].some(x=>x.checked);
   const sp=document.querySelector(`.sp[data-pid="${a.dataset.pid}"]`); if(sp) sp.checked=any;
   selCount();
@@ -1345,14 +1377,16 @@ function selAge(a){
 function selQty(q){ const a=_selSib(q,"sa"); if(a){ a.checked=(parseFloat(toAsciiDigits(q.value||""))||0)>0;
   const sp=document.querySelector(`.sp[data-pid="${a.dataset.pid}"]`);
   if(sp) sp.checked=[...document.querySelectorAll(`.sa[data-pid="${a.dataset.pid}"]`)].some(x=>x.checked); } selCount(); }
-function selAll(on){ document.querySelectorAll(".sp").forEach(cb=>{ cb.checked=on; selProd(cb); }); }
+/* «اختر الكل» يختار اللي ظاهرين بالبحث بس */
+function selAll(on){ document.querySelectorAll(".sp").forEach(cb=>{ const g=cb.closest(".sg"); if(on && g && g.style.display==="none") return; cb.checked=on; selProd(cb); }); }
 function selPicked(){ return [...document.querySelectorAll(".sa")].filter(a=>a.checked)
   .map(a=>({pid:a.dataset.pid, size:a.dataset.size||"", color:a.dataset.color||"", max:Number(a.dataset.max)||0})); }
 function selCount(){ const b=el("selN"); if(!b) return;
   const r=selPicked(); const hasQ=!!document.querySelector(".fq");
   const pcs=hasQ? fulInputs().reduce((a,x)=>a+x.qty,0) : 0;
   b.textContent= r.length? `${new Set(r.map(x=>x.pid)).size} ${isAr()?"منتج":"products"} · ${r.length} ${isAr()?"مقاس":"sizes"}${hasQ?` · ${pcs} ${isAr()?"قطعة":"pcs"}`:""}` : (isAr()?"ما اخترت شي":"nothing selected"); }
-function selBar(){ return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+function selBar(){ return `<input id="selQ" type="search" placeholder="${isAr()?"🔍 ابحث باسم المنتج أو الكود":"Search product or SKU"}" oninput="selFilter(this.value)" style="margin-bottom:8px">
+  <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
   <button class="btn btn-ghost" style="width:auto;padding:5px 12px;font-size:12px" onclick="selAll(true)">${isAr()?"اختر الكل":"All"}</button>
   <button class="btn btn-ghost" style="width:auto;padding:5px 12px;font-size:12px" onclick="selAll(false)">${isAr()?"شيل الكل":"None"}</button>
   <span id="selN" class="muted" style="font-size:12px;margin-inline-start:auto"></span></div>`; }
@@ -1561,8 +1595,8 @@ function fulInternalCSV(){
 function fulLabelPick(){
   const vars=fulVariants().map(v=>Object.assign(v,{bal:prodBalance(v.pid,v.size,v.color)}));
   openSheet(`<div class="title">${isAr()?"ملصقات باركود":"Barcode labels"}</div>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()?"اختر المنتج فتنحط كل أعماره بعدد الموجود عندنا. عدّل العدد اللي تبي تطبعه.":"Pick products and quantities."}</div>
-    ${selBar()}${selHTML(vars,true)}
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()?"اختر المنتج، وبعدين اختر كل الأعمار أو اللي تبيه منها. العدد يطلع بعدد الموجود عندنا وتقدر تعدّله.":"Pick a product, then its sizes."}</div>
+    ${selBar()}${selHTML(vars,true,true)}
     <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulLabelsFromInputs()">${isAr()?"اطبع الملصقات":"Print labels"}</button>`);
   selCount();
 }
@@ -1946,7 +1980,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.66";
+const APP_VERSION="2026-08-13.67";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
