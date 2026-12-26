@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.68:APPV-->
+<!--APPV:2026-08-13.69:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -708,17 +708,19 @@ function queuedSkus(){
   return out;
 }
 /* ===== قاعدة SKU الموحدة للمنتجات: V-XX-N =====
-   XX حرفين من الاسم الإنجليزي (كلمة وحدة ← أول حرفين، كلمتين ← أول حرف من أول كلمتين، Al/The ما تنحسب)
+   XX من الاسم الإنجليزي: كلمة وحدة ← أول حرف وثاني حرف وآخر حرف (Mouj ← MOJ، Murjan ← MUN)،
+   كلمتين أو أكثر ← أول حرف من كل كلمة لين ثلاث (Purple Dura ← PD، flower white top ← FWT). Al/The ما تنحسب.
    N رقم المنتج داخل نفس الحرفين. وللمقاس: V-XX-N + العمر بخانتين (V-MO-105 = موج عمر ٥).
    الكود اللي على القاعدة ثابت — ما يتغير لو تعدّل الاسم بعدين. */
 function skuLetters(nameEn){
   let w=String(nameEn||"").replace(/[^A-Za-z\s]/g," ").trim().split(/\s+/).filter(Boolean);
   if(w.length>1) w=w.filter(x=>!/^(al|the)$/i.test(x));
   if(!w.length) return "";
-  if(w.length===1){ let x=w[0]; if(/^al/i.test(x)&&x.length>3) x=x.slice(2); return x.slice(0,2).toUpperCase(); }
-  return (w[0][0]+w[1][0]).toUpperCase();
+  if(w.length===1){ let x=w[0]; if(/^al/i.test(x)&&x.length>3) x=x.slice(2);
+    return (x.length<=3? x : x[0]+x[1]+x[x.length-1]).toUpperCase(); }
+  return w.slice(0,3).map(x=>x[0]).join("").toUpperCase();
 }
-function isNewSku(s){ return /^V-[A-Z]{2}-\d+$/.test(String(s||"")); }
+function isNewSku(s){ return /^V-[A-Z]{2,3}-\d+$/.test(String(s||"")); }
 /* يرجّع أول كود صحيح من الأكواد الحالية، وإلا يولّد كود جديد من الاسم الإنجليزي. null = ما فيه اسم إنجليزي */
 function prodSku(nameEn, ...current){
   const ok=current.find(isNewSku); if(ok) return ok;
@@ -1585,7 +1587,7 @@ function fulLabelsFromInputs(){ const r=fulInputs(); if(!r.length) return alert(
 /* باركود + نصه بعرض واحد: الأعمدة والنص بنفس SVG، والنص ممطوط على عرض الأعمدة بالضبط */
 function barcodeLabelSVG(txt){
   let w; try{ w=code128Widths(txt); }catch(e){ return ""; }
-  const q=6; let x=q, bars="";
+  const q=2; let x=q, bars="";   /* هامش صغير داخل الرسم — باقي الهامش من حواف الملصق */
   for(let i=0;i<w.length;i++){ const n=+w[i]; if(i%2===0) bars+=`<rect x="${x}" y="0" width="${n}" height="44"/>`; x+=n; }
   const bw=x-q;   /* عرض الأعمدة بدون الهوامش */
   const fs=Math.min(15, bw/ (String(txt).length*0.62));
@@ -1961,7 +1963,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.68";
+const APP_VERSION="2026-08-13.69";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
