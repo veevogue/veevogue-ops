@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.62:APPV-->
+<!--APPV:2026-08-13.63:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -625,7 +625,7 @@ function qGet(){ try{return JSON.parse(localStorage.getItem(VVQ)||"[]");}catch(e
 function qSet(a){ try{localStorage.setItem(VVQ,JSON.stringify(a));}catch(e){} }
 function cacheDB(){ try{localStorage.setItem(VVC,JSON.stringify(DB));}catch(e){} }
 function newId(){ try{return crypto.randomUUID();}catch(e){return Date.now()+"-"+Math.random().toString(36).slice(2,10);} }
-/* SKU تلقائي بدون تعارض: M-#### للخام، D-#### للتصميم */
+/* SKU تلقائي بدون تعارض للخامات والعينات: F-#### للخام، E-#### للكلف والإكسسوارات */
 function skuNext(prefix, arr, field){
   let max=0; const re=new RegExp("^"+prefix+"-(\\d+)$");
   (arr||[]).forEach(x=>{ const m=String((x&&x[field||"sku"])||"").match(re); if(m){ const n=parseInt(m[1],10); if(n>max) max=n; } });
@@ -644,12 +644,12 @@ function isFabricKind(k){ return (k||"fabric")==="fabric"; }
 
 /* ===== مسار الجاهز =====
    الجاهز مسار موازٍ للتفصال: يتسجّل في دفتر العينات تحت الكولكشن،
-   يُعتمد فيأخذ كود R، ثم تختاره في المنتجات، وأمر الشراء يطلع بتوزيعة مقاسات. */
+   يُعتمد، ثم تختاره في المنتجات فينولد له كود V-XX-N من اسمه الإنجليزي، وأمر الشراء يطلع بتوزيعة مقاسات. */
 function colKind(c){ const k=(c&&c.kind)||"tailor"; return (k==="ready"||k==="mixed")? k : "tailor"; }
 function colKindLabel(k){ return k==="ready"? (isAr()?"جاهز":"Ready")
                             : k==="mixed"? (isAr()?"مختلط":"Mixed")
                             :              (isAr()?"تفصال":"Tailored"); }
-function isReadyProd(p){ return !!p && ((p.track==="ready") || String((p&&p.sku)||"").charAt(0)==="R"); }
+function isReadyProd(p){ return !!p && p.track==="ready"; }
 function isReadySmp(x){ return !!x && (x.kind==="ready"); }
 function readyItems(cid){
   const all=(DB.samples||[]).filter(isReadySmp);
@@ -700,17 +700,45 @@ function queuedSkus(){
   try{
     (qGet()||[]).forEach(it=>{
       if(String(it.method||"").toUpperCase()!=="POST" || !it.body) return;
-      if(!/\/rest\/v1\/(trip_samples|materials|design_projects)/.test(String(it.url||""))) return;
+      if(!/\/rest\/v1\/(trip_samples|materials|design_projects|products)/.test(String(it.url||""))) return;
       let b=null; try{ b=JSON.parse(it.body); }catch(e){ return; }
       (Array.isArray(b)?b:[b]).forEach(r=>{ if(r && r.sku) out.push({sku:r.sku}); });
     });
   }catch(e){}
   return out;
 }
+/* ===== قاعدة SKU الموحدة للمنتجات: V-XX-N =====
+   XX حرفين من الاسم الإنجليزي (كلمة وحدة ← أول حرفين، كلمتين ← أول حرف من أول كلمتين، Al/The ما تنحسب)
+   N رقم المنتج داخل نفس الحرفين. وللمقاس: V-XX-N + العمر بخانتين (V-MO-105 = موج عمر ٥).
+   الكود اللي على القاعدة ثابت — ما يتغير لو تعدّل الاسم بعدين. */
+function skuLetters(nameEn){
+  let w=String(nameEn||"").replace(/[^A-Za-z\s]/g," ").trim().split(/\s+/).filter(Boolean);
+  if(w.length>1) w=w.filter(x=>!/^(al|the)$/i.test(x));
+  if(!w.length) return "";
+  if(w.length===1){ let x=w[0]; if(/^al/i.test(x)&&x.length>3) x=x.slice(2); return x.slice(0,2).toUpperCase(); }
+  return (w[0][0]+w[1][0]).toUpperCase();
+}
+function isNewSku(s){ return /^V-[A-Z]{2}-\d+$/.test(String(s||"")); }
+/* يرجّع أول كود صحيح من الأكواد الحالية، وإلا يولّد كود جديد من الاسم الإنجليزي. null = ما فيه اسم إنجليزي */
+function prodSku(nameEn, ...current){
+  const ok=current.find(isNewSku); if(ok) return ok;
+  const L=skuLetters(nameEn); if(!L || L.length<2) return null;
+  const all=[...(DB.products||[]), ...(DB.designs||[]), ...(DB.samples||[]), ...queuedSkus()];
+  const used=new Set(all.map(x=>String((x&&x.sku)||"")).filter(v=>v.startsWith("V-"+L+"-"))
+    .map(v=>parseInt(v.split("-")[2],10)));
+  let n=1; while(used.has(n)) n++;
+  return "V-"+L+"-"+n;
+}
+/* كود المقاس: V-MO-1 + 5 ← V-MO-105. المقاس لازم رقم، وإلا ما فيه كود مقاس */
+function skuWithAge(sku, age){
+  const a=toAsciiDigits(String(age==null?"":age)).trim();
+  if(!isNewSku(sku) || !/^\d{1,2}$/.test(a)) return "";
+  return sku+String(parseInt(a,10)).padStart(2,"0");
+}
 function genSKU(kind, itemKind){
   const q=queuedSkus();
-  if(kind==="design") return skuNext("V", [...(DB.designs||[]), ...q], "sku");
-  if(kind==="ready")  return skuNext("R", [...(DB.samples||[]), ...(DB.products||[]), ...q], "sku");
+  /* المنتجات والتصاميم والجاهز صارت على قاعدة V-XX-N من الاسم الإنجليزي — prodSku */
+  if(kind==="design" || kind==="ready") throw new Error("genSKU("+kind+") موقوف — استخدم prodSku");
   if(kind==="material" || kind==="sample")
     return skuNext(skuPrefix(itemKind), [...(DB.materials||[]), ...(DB.samples||[]), ...q], "sku");
   return "X-"+String(Date.now()).slice(-6);
@@ -1274,7 +1302,7 @@ function tabStock(){
         ${x.rows.map(sizeRow).join("")}</div>`; }).join("");
   };
   const sizeRow=c=>{ const b=prodBalance(c.pid,c.size,c.color);
-    return `<div class="lineitem" style="padding:5px 0"><div style="flex:1">${isAr()?"عمر":"age"} <b>${c.size?esc(c.size):"—"}</b>${c.color?` <span class="muted">· ${esc(c.color)}</span>`:""}</div>
+    return `<div class="lineitem" style="padding:5px 0"><div style="flex:1">${isAr()?"عمر":"age"} <b>${c.size?esc(c.size):"—"}</b>${skuWithAge((product(c.pid)||{}).sku,c.size)?` <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr">${skuWithAge((product(c.pid)||{}).sku,c.size)}</span>`:""}${c.color?` <span class="muted">· ${esc(c.color)}</span>`:""}</div>
       <b style="min-width:40px;text-align:center;color:${b<0?"var(--wine)":(b>0?"var(--green)":"var(--faint)")}">${Math.round(b*100)/100}</b>
       <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-inline-start:8px"
         onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}')">${isAr()?"حركة":"Move"}</button></div>`; };
@@ -1506,7 +1534,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.62";
+const APP_VERSION="2026-08-13.63";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -3903,13 +3931,13 @@ async function readyApprove(id){
   const x=ready_(id); if(!x) return;
   if(!x.price) return alert(isAr()?"اكتب سعر الحبة أول":"Set the piece price first");
   if(!csvList(x.sizes).length) return alert(isAr()?"حدد المقاسات المتوفرة أول":"Set the sizes first");
-  const patch={status:"shortlist", sku: x.sku || genSKU("ready")};
+  const patch={status:"shortlist"};   /* الكود ينولد لما تصير منتج — من اسمها الإنجليزي */
   const res=await sb.from("trip_samples").update(patch).eq("id",id);
   if(res && res.error && !/queued/i.test(res.error.message||"")) return alert(res.error.message);
   Object.assign(x,patch); cacheDB();
-  await logIt("approve","trip_samples",id, `${isAr()?"جاهز":"ready"} · ${x.fabric_type||""} · ${patch.sku}`);
-  toast(isAr()?`اعتُمدت — كودها ${patch.sku}. تلقاها في المنتجات ← «أضف قطعة جاهزة».`
-              :`Approved — ${patch.sku}`, 5000);
+  await logIt("approve","trip_samples",id, `${isAr()?"جاهز":"ready"} · ${x.fabric_type||""}`);
+  toast(isAr()?`اعتُمدت. تلقاها في المنتجات ← «أضف قطعة جاهزة» — وهناك ينولد كودها من اسمها الإنجليزي.`
+              :`Approved`, 5000);
   render();
 }
 async function readyUnapprove(id){
@@ -7763,7 +7791,7 @@ function readyPickSheet(){
       :"Approved ready-made items. Pick one to create a product."}</div>
     ${av.length? av.map(x=>{
       const ph=(x.photos||[])[0]; const sizes=csvList(x.sizes);
-      return `<div class="lineitem" style="cursor:pointer" onclick="createReadyProduct('${x.id}')">
+      return `<div class="lineitem" style="cursor:pointer" onclick="readyNameSheet('${x.id}')">
         ${ph?`<img class="thumb" src="${esc(ph)}" style="width:46px;height:46px">`:`<div class="thumb" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#c8c2b8">${I.pack}</div>`}
         <div style="flex:1;min-width:0;padding-inline-start:8px">
           <b>${esc(x.fabric_type||"—")}</b> <span class="muted" style="font-family:Arial;font-size:11px">${esc(x.sku||"")}</span>
@@ -7773,11 +7801,27 @@ function readyPickSheet(){
           ? (taken? "كل القطع المعتمدة صارت منتجات." : "ما فيه قطع جاهزة معتمدة. سجّلها بدفتر العينات واعتمدها أول.")
           : "None approved yet"}</div>`}`);
 }
+/* القطعة الجاهزة اسمها غالباً عربي — نطلب الاسم الإنجليزي عشان ينولد كودها على القاعدة */
+function readyNameSheet(rid){
+  const x=ready_(rid); if(!x) return;
+  openSheet(`<div class="title">${isAr()?"منتج جاهز جديد":"New ready-made product"}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(x.fabric_type||"")}</div>
+    <label>${isAr()?"الاسم بالعربي":"Name (AR)"}</label><input id="rp_name" value="${esc(x.fabric_type||"")}">
+    <label>${isAr()?"الاسم بالإنجليزي — منه ينولد الكود":"English name — the SKU comes from it"}</label>
+    <input id="rp_name_en" dir="ltr" oninput="rpSkuHint()">
+    <div id="rpSku" class="muted" style="font-size:12px;margin-top:4px;direction:ltr;text-align:start"></div>
+    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="createReadyProduct('${rid}')">${I.done} ${isAr()?"أنشئ المنتج":"Create product"}</button>`);
+}
+function rpSkuHint(){ const b=el("rpSku"); if(!b) return; const v=prodSku(el("rp_name_en").value);
+  b.textContent= v? ("SKU: "+v) : ""; }
 async function createReadyProduct(rid){
   const x=ready_(rid); if(!x) return;
   if(prodOfReady(rid)) return alert(isAr()?"فيه منتج مربوط بها أصلاً":"Already a product");
+  const nameEn=((el("rp_name_en")||{}).value||"").trim();
+  const sku=prodSku(nameEn, x.sku);
+  if(!sku) return alert(isAr()?"اكتب الاسم الإنجليزي عشان يطلع الكود":"Write the English name to get the SKU");
   const chart={}; csvList(x.sizes).forEach(sz=>chart[sz]={});
-  const p={id:newId(), name:x.fabric_type||"", sku:x.sku||genSKU("ready"), track:"ready", ready_id:rid,
+  const p={id:newId(), name:((el("rp_name")||{}).value||"").trim()||x.fabric_type||"", name_en:nameEn||null, sku, track:"ready", ready_id:rid,
     images:[...(x.photos||[])], patterns:[], components:[], size_chart:chart, chart_unit:"inch",
     supplier_id:x.supplier_id||null, supplier_model:x.supplier_model||null,
     audience:x.audience||"kids", item_type:x.item_type||"clothing",
@@ -7787,7 +7831,7 @@ async function createReadyProduct(rid){
   const {error}=await sb.from("products").insert(p);
   if(error && !/queued/i.test(error.message||"")) return alert(error.message);
   if(!(DB.products||[]).some(z=>z.id===p.id)) DB.products.unshift(p);
-  if(!x.sku){ await sb.from("trip_samples").update({sku:p.sku}).eq("id",rid); x.sku=p.sku; }
+  if(x.sku!==p.sku){ await sb.from("trip_samples").update({sku:p.sku}).eq("id",rid); x.sku=p.sku; }
   cacheDB();
   await logIt("add","products",p.id, `${isAr()?"جاهز":"ready"} · ${p.name} · ${p.sku}`);
   closeSheet(); mTab="products"; localStorage.setItem("vv2_tab","products"); render();
@@ -7837,7 +7881,7 @@ function showProductForm(pid){
     ${RDY?"":`<label>${isAr()?"ملفات الباترون":"Patterns"}</label>
     <div class="pillrow" id="ppatRow"></div>
     <input type="file" id="p_pats" multiple>`}
-    <label>${isAr()?"كود المنتج (SKU)":"SKU"}</label><input id="p_sku" dir="ltr" value="${esc(p.sku||"")}">
+    <label>${isAr()?"كود المنتج (SKU) — ينولد من الاسم الإنجليزي":"SKU — from the English name"}</label><input id="p_sku" dir="ltr" readonly style="background:var(--soft)" value="${esc(p.sku||"")}" placeholder="V-XX-N">
 
     ${RDY?`
     <div class="card" style="padding:12px;background:var(--cream)">
@@ -8747,7 +8791,13 @@ async function saveProduct(){
   const bomP=keepAll(window._bomP), embP=keep(window._embP);
   const chart={}; chartSizes().forEach(s=>chart[s]=window._chart[s]||{});
   const row={name, name_en:el("p_name_en").value||null, images:window._pimgs, patterns:pats, components:comps,
-    sku:el("p_sku").value||null, materials:el("p_materials")?(el("p_materials").value||null):null,
+    sku:(function(){
+      const cur=editProductId? ((DB.products||[]).find(x=>x.id===editProductId)||{}) : {};
+      const ne=(el("p_name_en").value||"").trim();
+      if(isNewSku(cur.sku)) return cur.sku;                       /* الكود الصحيح ثابت */
+      /* كود قديم، أو منتج جديد، أو تغيّر الاسم الإنجليزي ← ينولد على القاعدة */
+      if(cur.sku || !editProductId || ne!==String(cur.name_en||"").trim()) return prodSku(ne) || cur.sku || null;
+      return cur.sku||null; })(), materials:el("p_materials")?(el("p_materials").value||null):null,
     est_parts:estSew, est_cut_parts:estCut, bom_parts:bomP, emb_parts:embP,
     part_charts:(function(){ const o={}; const first=(comps[0]||{}).ar;
       Object.keys(window._pChart||{}).forEach(k=>{ if(k===first) return;
@@ -9032,7 +9082,7 @@ async function delCollection(id){
   await sb.from("collections").delete().eq("id",id); window._curCol=null; await refresh();
 }
 async function newDesign(cid){
-  const d={id:newId(), name:"", collection_id:cid, stage:"idea", status:"فكرة", sku:genSKU("design"),
+  const d={id:newId(), name:"", collection_id:cid, stage:"idea", status:"فكرة", sku:null,   /* الكود ينولد من الاسم الإنجليزي وقت الاعتماد */
     mood:[], sketches:[], notes:[], patterns:[], checklist:[]};
   const {error}=await sb.from("design_projects").insert(d);
   if(error && !/queued/i.test(error.message||"")) return alert(error.message);
@@ -9063,6 +9113,7 @@ async function syncProductToDesign(pid){
     if(nm && nm!==String(d.final_name||d.name||"").trim()){ np.name=nm; np.final_name=nm; }
     const ne=String(pr.name_en||"").trim();
     if(ne!==String(d.final_name_en||"").trim()) np.final_name_en=ne||null;
+    if(isNewSku(pr.sku) && pr.sku!==d.sku) np.sku=pr.sku;   /* المنتج والتصميم نفس الكود */
     if(Object.keys(np).length){
       try{ await sb.from("design_projects").update(np).eq("id",d.id); }catch(e){}
       Object.assign(d,np); cacheDB();
@@ -9090,7 +9141,7 @@ async function syncDesignToProduct(id){
   if(nm && nm!==pr.name) patch.name=nm;
   const nme=(d.final_name_en||"").trim();
   if(nme && nme!==pr.name_en) patch.name_en=nme;
-  if(d.sku && d.sku!==pr.sku) patch.sku=d.sku;
+  if(isNewSku(d.sku) && d.sku!==pr.sku && !isNewSku(pr.sku)) patch.sku=d.sku;
   if(d.size_chart && Object.keys(d.size_chart).length
      && JSON.stringify(d.size_chart)!==JSON.stringify(pr.size_chart||{})) patch.size_chart=d.size_chart;
   if(chartUnitOf(d)!==chartUnitOf(pr)) patch.chart_unit=chartUnitOf(d);
@@ -9765,8 +9816,13 @@ async function finishApprove(id){
   const _cu=window._dUnit||chartUnitOf(d);
   try{ await sb.from("design_projects").update({size_chart:chart, chart_unit:_cu}).eq("id",id); d.size_chart=chart; d.chart_unit=_cu; }catch(e){}
   const est = (d.sample_started_at&&d.sample_finished_at)? mins(d.sample_started_at,d.sample_finished_at) : null;
+  /* الكود: لو المنتج أو التصميم عنده كود على القاعدة يبقى، وإلا ينولد من الاسم الإنجليزي */
+  const pr0=(d.product_id && (DB.products||[]).find(x=>x.id===d.product_id))
+         || (d.sku && (DB.products||[]).find(x=>x.sku===d.sku)) || null;
+  const _sku=prodSku(el("ap_name_en").value, pr0&&pr0.sku, d.sku);
+  if(!_sku) return alert(isAr()?"اكتب الاسم الإنجليزي عشان يطلع الكود":"Write the English name to get the SKU");
   const fields={ name, name_en:el("ap_name_en").value||null,
-    sku:d.sku||genSKU("design"),                       /* الكود ينتقل من التصميم — نمشي على نفس الكود */
+    sku:_sku,
     images:[...(d.sketches||[]),...(d.mood||[])].slice(0,6),
     size_chart:chart, chart_unit:(window._dUnit||chartUnitOf(d)), notes:(d.notes||[]).map(n=>n.t).join(" | ")||null,
     est_sew_min:est };
@@ -9794,7 +9850,7 @@ async function finishApprove(id){
   if(error && !/queued/i.test(error.message||"")) return alert(error.message);
   if(!p || !p.id) return alert(isAr()?"ما قدرنا ننشئ المنتج — أعد المحاولة":"Could not create product");
   /* الاسم النهائي يستبدل اسم التصميم — اسم واحد ومصدره التصميم */
-  const dpatch={stage:"approved", status:"معتمد", product_id:p.id,
+  const dpatch={stage:"approved", status:"معتمد", product_id:p.id, sku:_sku,
     name, final_name:name, final_name_en:el("ap_name_en").value||null, size_chart:chart};
   const dres=await sb.from("design_projects").update(dpatch).eq("id",id);
   if(dres && dres.error && !/queued/i.test(dres.error.message||"")){
@@ -10342,7 +10398,7 @@ async function printJobExt(j, lang){
         <tr><th>${H("AGE","العمر","年龄")}</th><th class="qh">${H("QTY","العدد","数量")}</th>
           ${rws.map(m=>{ const en=(m[2]||m[1]).toUpperCase(), zh=MEAS_ZH[m[0]];
             return `<th>${esc(zh? H(en, m[1], zh) : (lang==="ar"? `${m[1]} / ${en}` : en))}</th>`;}).join("")}</tr>
-        ${ages.map(a2=>`<tr><td class="ag">${esc(a2)}</td>
+        ${ages.map(a2=>`<tr><td class="ag">${esc(a2)}${skuWithAge(p.sku,a2)?`<div style="font-family:Arial;font-size:9px;font-weight:400;color:#8a8172;direction:ltr">${skuWithAge(p.sku,a2)}</div>`:""}</td>
           <td class="qty">${qtyBy[a2]?qtyBy[a2]:"—"}</td>
           ${rws.map(m=>`<td>${esc((chart[a2]||{})[m[0]]||"—")}</td>`).join("")}</tr>`).join("")}
         <tr class="tot"><td>${H("TOTAL","الإجمالي","合计")}</td><td class="qty">${sub}</td>
