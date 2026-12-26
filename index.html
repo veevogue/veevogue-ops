@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.65:APPV-->
+<!--APPV:2026-08-13.66:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1574,7 +1574,7 @@ function barcodeLabelSVG(txt){
   for(let i=0;i<w.length;i++){ const n=+w[i]; if(i%2===0) bars+=`<rect x="${x}" y="0" width="${n}" height="44"/>`; x+=n; }
   const bw=x-q;   /* عرض الأعمدة بدون الهوامش */
   const fs=Math.min(15, bw/ (String(txt).length*0.62));
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x+q} ${44+fs*1.25+3}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" style="width:100%;height:100%;display:block">
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-m="${x+q}" viewBox="0 0 ${x+q} ${44+fs*1.25+3}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" style="width:100%;height:100%;display:block">
     <g fill="#000">${bars}</g>
     <text x="${q}" y="${44+fs+2}" textLength="${bw}" lengthAdjust="spacingAndGlyphs" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="${fs}" fill="#000">${esc(txt)}</text></svg>`;
 }
@@ -1603,6 +1603,7 @@ function fulLabels(rows){
     .nm{font-weight:700;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
     .mt{color:#222}
     .bc{width:100%;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+    .bc svg{flex:0 0 auto}
     .a4 .sheet{grid-template-columns:repeat(3,66mm);grid-auto-rows:35mm;width:198mm}
     .a4 .lb{border:1px dashed #ddd;padding:2mm 3mm}
     .roll .sheet{grid-template-columns:1fr;gap:6px;background:transparent}
@@ -1611,30 +1612,38 @@ function fulLabels(rows){
   </style></head><body class="roll">
     <div class="bar">
       <div class="row"><b>مقاس الملصق:</b>
-        <button data-s="57x32">57×32</button><button data-s="50x25">50×25</button><button data-s="50x30">50×30</button><button data-s="a4">A4</button>
+        <button data-s="38x25">38×25</button><button data-s="50x25">50×25</button><button data-s="57x32">57×32</button><button data-s="a4">A4</button>
         <span>عرض</span><input id="wmm" type="number" step="1"><span>×</span><input id="hmm" type="number" step="1"><span>مم</span></div>
       <div class="row"><label><input type="checkbox" id="nmChk"> اسم المنتج والعمر فوق الباركود</label>
         <button class="go" onclick="window.print()">طباعة</button></div>
-      <div class="tip">زيبرا: اختر الطابعة، وخل المقاس نفس مقاس الملصق، والتكبير «الحجم الفعلي 100%»، والهوامش «بدون».</div>
+      <div class="tip">زيبرا: اختر الطابعة، وخل مقاس الورق نفس مقاس الملصق، والتكبير «الحجم الفعلي 100%»، والهوامش «بدون». اطبع ملصق واحد وجرّبه قبل الكمية.</div>
     </div>
     <div class="sheet">${items.map(lab).join("")}</div>
     <script>
     function get(k,d){ try{ return localStorage.getItem(k)||d; }catch(e){ return d; } }
     function put(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
     function apply(){
-      var s=get('vv_lbl','57x32'), nm=get('vv_lblnm','0')==='1';
+      var s=get('vv_lbl','38x25'), nm=get('vv_lblnm','0')==='1';
       document.getElementById('nmChk').checked=nm; document.body.classList.toggle('nm-on',nm);
       [].forEach.call(document.querySelectorAll('[data-s]'),function(b){ b.className=(b.getAttribute('data-s')===s)?'on':''; });
       if(s==='a4'){ document.body.classList.remove('roll'); document.body.classList.add('a4');
         document.getElementById('pg').textContent='@page{size:A4;margin:8mm 6mm}'; document.getElementById('sz').textContent='.nm{font-size:9pt}.mt{font-size:7.5pt}';
-        document.getElementById('wmm').value=''; document.getElementById('hmm').value=''; return; }
+        document.getElementById('wmm').value=''; document.getElementById('hmm').value='';
+        [].forEach.call(document.querySelectorAll('.bc svg'),function(v){ v.style.width=''; v.style.height=''; }); return; }
       var p=s.split('x'), W=+p[0], H=+p[1];
       document.body.classList.remove('a4'); document.body.classList.add('roll');
       document.getElementById('wmm').value=W; document.getElementById('hmm').value=H;
-      var pad=Math.max(1.5, Math.min(W,H)*0.07);
+      var pad=Math.max(1.2, H*0.06), side=1;
       document.getElementById('pg').textContent='@page{size:'+W+'mm '+H+'mm;margin:0}';
-      document.getElementById('sz').textContent='.roll .sheet{width:'+W+'mm}.roll .lb{width:'+W+'mm;height:'+H+'mm;padding:'+pad+'mm '+(pad*1.3)+'mm}'
+      document.getElementById('sz').textContent='.roll .sheet{width:'+W+'mm}.roll .lb{width:'+W+'mm;height:'+H+'mm;padding:'+pad+'mm '+side+'mm}'
         +'.nm{font-size:'+(H*0.25).toFixed(1)+'pt}.mt{font-size:'+(H*0.2).toFixed(1)+'pt;margin-bottom:'+(H*0.02).toFixed(2)+'mm}';
+      /* عرض الأعمدة على نقاط الطابعة بالضبط (203 نقطة بالإنش = 0.125 مم للنقطة) — كل عمود نقطتين أو أكثر، فتطلع حادة وتنقرى */
+      var avail=W-2*side, availH=H-2*pad-(nm? H*0.25*0.3528*1.15 + H*0.2*0.3528*1.2 : 0);
+      [].forEach.call(document.querySelectorAll('.bc svg'),function(v){
+        var m=+v.getAttribute('data-m')||100, vb=v.viewBox.baseVal, d=Math.floor(avail/(m*0.125));
+        var wmm = d>=2? m*d*0.125 : avail, hmm=wmm*vb.height/vb.width;
+        if(hmm>availH){ hmm=availH; if(d>=2){ var d2=Math.floor((availH*vb.width/vb.height)/(m*0.125)); wmm= d2>=2? m*d2*0.125 : availH*vb.width/vb.height; hmm=wmm*vb.height/vb.width; } }
+        v.style.width=wmm.toFixed(3)+'mm'; v.style.height=hmm.toFixed(3)+'mm'; });
     }
     [].forEach.call(document.querySelectorAll('[data-s]'),function(b){ b.onclick=function(){ put('vv_lbl',b.getAttribute('data-s')); apply(); }; });
     function custom(){ var W=+document.getElementById('wmm').value, H=+document.getElementById('hmm').value; if(W>=15&&H>=10&&W<=120&&H<=120){ put('vv_lbl',W+'x'+H); apply(); } }
@@ -1937,7 +1946,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.65";
+const APP_VERSION="2026-08-13.66";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
