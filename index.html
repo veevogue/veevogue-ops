@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.64:APPV-->
+<!--APPV:2026-08-13.65:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1291,7 +1291,9 @@ function fulBar(){
       <button class="btn btn-wine" onclick="fulSheet('to')">${isAr()?"نقل لمخزنهم":"Send to 3PL"}</button>
       <button class="btn btn-ghost" onclick="fulSheet('from')">${isAr()?"رجّع من مخزنهم":"Return from 3PL"}</button>
       <button class="btn btn-ghost" onclick="fulLog()">${isAr()?"سجل النقلات":"Transfers"}${n?` (${n})`:""}</button>
-      <button class="btn btn-ghost" onclick="fulExport()">${isAr()?"جدول المنتجات والباركود":"Products + barcodes"}</button>
+      <button class="btn btn-ghost" onclick="fulExport()">${isAr()?"جدول للشركة":"Sheet for 3PL"}</button>
+      <button class="btn btn-ghost" onclick="fulInternal()">${isAr()?"جدولي الداخلي":"Internal sheet"}</button>
+      <button class="btn btn-ghost" onclick="fulLabelPick()">${isAr()?"ملصقات باركود":"Barcode labels"}</button>
     </div></div>`;
 }
 /* القطع اللي تقدر تنقلها: كل منتج+عمر+لون فيه رصيد بالمخزن المصدر */
@@ -1306,34 +1308,73 @@ function fulAvail(loc){
     .filter(c=>c.bal>0 && product(c.pid).id)
     .sort((a,b)=>pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar") || ageN(a.size)-ageN(b.size));
 }
+/* ===== اختيار المنتجات: تختار المنتج فتنحط كل أعماره، وتشيل اللي ما تبيه ===== */
+function selHTML(vars, withQty){
+  const groups=[]; vars.forEach(c=>{ const g=groups[groups.length-1]; if(g&&g.pid===c.pid) g.rows.push(c); else groups.push({pid:c.pid,rows:[c]}); });
+  return groups.map(g=>{ const pr=product(g.pid); const im=pimg(pr);
+    return `<div class="card" style="padding:8px 12px;margin-bottom:6px">
+    <label style="display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:400">
+      <input type="checkbox" class="sp" data-pid="${g.pid}" onchange="selProd(this)" style="width:20px;height:20px;margin:0">
+      ${im?`<img src="${esc(im)}" style="width:34px;height:34px;border-radius:6px;object-fit:cover">`:""}
+      <div style="flex:1;min-width:0"><b>${esc(pname(pr))}</b> <span class="muted" style="font-family:Arial;font-size:11px">${esc(pr.sku||"")}</span>
+        <div class="muted" style="font-size:11px">${g.rows.length} ${isAr()?(g.rows.length>2&&g.rows.length<11?"أعمار":"عمر"):"sizes"}${withQty?` · ${g.rows.reduce((a,c)=>a+(c.bal||0),0)} ${isAr()?"قطعة":"pcs"}`:""}</div></div></label>
+    <div class="srows" data-pid="${g.pid}" style="display:none;margin-top:4px;border-top:1px solid var(--line)">
+      ${g.rows.map(c=>`<div class="lineitem" style="padding:3px 0">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;flex:1;cursor:pointer;font-weight:400">
+          <input type="checkbox" class="sa" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal||0}" onchange="selAge(this)" style="width:18px;height:18px;margin:0">
+          <span>${isAr()?"عمر":"age"} <b>${esc(c.size||"—")}</b>${c.color?` · ${esc(c.color)}`:""}</span>
+          <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr">${esc(variantSku(pr,c.size))}</span></label>
+        ${withQty?`<span class="muted" style="font-size:12px;min-width:30px;text-align:center">${Math.round((c.bal||0)*100)/100}</span>
+        <input class="fq" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal||0}" inputmode="numeric" placeholder="0"
+          oninput="selQty(this)" style="width:60px;text-align:center;margin:0 0 0 6px">`:""}</div>`).join("")}
+    </div></div>`; }).join("");
+}
+function _selSib(x, cls){ return document.querySelector(`.${cls}[data-pid="${x.dataset.pid}"][data-size="${CSS.escape(x.dataset.size||"")}"][data-color="${CSS.escape(x.dataset.color||"")}"]`); }
+function selProd(cb){
+  const box=document.querySelector(`.srows[data-pid="${cb.dataset.pid}"]`); if(box) box.style.display=cb.checked?"":"none";
+  document.querySelectorAll(`.sa[data-pid="${cb.dataset.pid}"]`).forEach(a=>{ a.checked=cb.checked;
+    const q=_selSib(a,"fq"); if(q) q.value= cb.checked? (Number(a.dataset.max)||"") : ""; });
+  selCount();
+}
+function selAge(a){
+  const q=_selSib(a,"fq"); if(q) q.value= a.checked? (q.value||Number(a.dataset.max)||"") : "";
+  const any=[...document.querySelectorAll(`.sa[data-pid="${a.dataset.pid}"]`)].some(x=>x.checked);
+  const sp=document.querySelector(`.sp[data-pid="${a.dataset.pid}"]`); if(sp) sp.checked=any;
+  selCount();
+}
+function selQty(q){ const a=_selSib(q,"sa"); if(a){ a.checked=(parseFloat(toAsciiDigits(q.value||""))||0)>0;
+  const sp=document.querySelector(`.sp[data-pid="${a.dataset.pid}"]`);
+  if(sp) sp.checked=[...document.querySelectorAll(`.sa[data-pid="${a.dataset.pid}"]`)].some(x=>x.checked); } selCount(); }
+function selAll(on){ document.querySelectorAll(".sp").forEach(cb=>{ cb.checked=on; selProd(cb); }); }
+function selPicked(){ return [...document.querySelectorAll(".sa")].filter(a=>a.checked)
+  .map(a=>({pid:a.dataset.pid, size:a.dataset.size||"", color:a.dataset.color||"", max:Number(a.dataset.max)||0})); }
+function selCount(){ const b=el("selN"); if(!b) return;
+  const r=selPicked(); const hasQ=!!document.querySelector(".fq");
+  const pcs=hasQ? fulInputs().reduce((a,x)=>a+x.qty,0) : 0;
+  b.textContent= r.length? `${new Set(r.map(x=>x.pid)).size} ${isAr()?"منتج":"products"} · ${r.length} ${isAr()?"مقاس":"sizes"}${hasQ?` · ${pcs} ${isAr()?"قطعة":"pcs"}`:""}` : (isAr()?"ما اخترت شي":"nothing selected"); }
+function selBar(){ return `<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+  <button class="btn btn-ghost" style="width:auto;padding:5px 12px;font-size:12px" onclick="selAll(true)">${isAr()?"اختر الكل":"All"}</button>
+  <button class="btn btn-ghost" style="width:auto;padding:5px 12px;font-size:12px" onclick="selAll(false)">${isAr()?"شيل الكل":"None"}</button>
+  <span id="selN" class="muted" style="font-size:12px;margin-inline-start:auto"></span></div>`; }
+
 function fulSheet(dir){
   const src = dir==="from"? LOC3 : "main";
   const list=fulAvail(src);
-  const groups=[]; list.forEach(c=>{ const g=groups[groups.length-1]; if(g&&g.pid===c.pid) g.rows.push(c); else groups.push({pid:c.pid,rows:[c]}); });
-  let i=0;
   openSheet(`<div class="title">${dir==="from"? (isAr()?"رجّع من مخزن الفل فيلمنت":"Return from 3PL") : (isAr()?"نقل لمخزن الفل فيلمنت":"Send to 3PL")}</div>
     <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()
-      ? `اكتب كم قطعة من كل عمر. الرقم الرمادي هو الموجود ب${locLabel(src)}.`
-      : "Enter pieces per age."}</div>
-    ${groups.length? groups.map(g=>{ const pr=product(g.pid); return `<div class="card" style="padding:10px 12px;margin-bottom:8px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-        <div><b>${esc(pname(pr))}</b> <span class="muted" style="font-family:Arial;font-size:11px">${esc(pr.sku||"")}</span></div>
-        <button class="btn btn-ghost" style="width:auto;padding:3px 10px;font-size:12px" onclick="fulAll('${g.pid}')">${isAr()?"الكل":"All"}</button></div>
-      ${g.rows.map(c=>`<div class="lineitem" style="padding:4px 0">
-        <div style="flex:1">${isAr()?"عمر":"age"} <b>${esc(c.size||"—")}</b>${c.color?` · ${esc(c.color)}`:""}
-          <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr"> ${esc(variantSku(pr,c.size))}</span></div>
-        <span class="muted" style="font-size:12px;min-width:34px;text-align:center">${Math.round(c.bal*100)/100}</span>
-        <input class="fq" data-i="${i++}" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal}"
-          inputmode="numeric" placeholder="0" style="width:64px;text-align:center;margin:0 0 0 6px"></div>`).join("")}</div>`; }).join("")
+      ? `اختر المنتج فتنحط كل أعماره بكل الموجود ب${locLabel(src)}. شيل العمر اللي ما تبيه أو عدّل العدد.`
+      : "Pick a product: all its sizes get selected."}</div>
+    ${list.length? selBar()+selHTML(list,true)
       : `<div class="empty">${isAr()?`ما فيه رصيد ب${locLabel(src)}`:"Nothing in stock"}</div>`}
-    ${groups.length?`<label>${isAr()?"ملاحظة (رقم الشحنة / السائق…)":"Note"}</label><input id="fq_note">
+    ${list.length?`<label>${isAr()?"ملاحظة (رقم الشحنة / السائق…)":"Note"}</label><input id="fq_note">
     <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulSave('${dir==="from"?"from":"to"}')">${I.done} ${dir==="from"?(isAr()?"سجّل الإرجاع":"Record return"):(isAr()?"سجّل النقل":"Record transfer")}</button>
     <button class="btn btn-ghost btn-big" style="margin-top:6px" onclick="fulLabelsFromInputs()">${isAr()?"اطبع ملصقات بس (بدون نقل)":"Print labels only"}</button>`:""}`);
+  selCount();
 }
-function fulAll(pid){ document.querySelectorAll(`.fq[data-pid="${pid}"]`).forEach(x=>x.value=x.dataset.max); }
 function fulInputs(){
-  return [...document.querySelectorAll(".fq")].map(x=>({pid:x.dataset.pid, size:x.dataset.size||"", color:x.dataset.color||"",
-    max:Number(x.dataset.max)||0, qty:Math.round(parseFloat(toAsciiDigits(x.value||""))||0)})).filter(r=>r.qty>0);
+  return [...document.querySelectorAll(".sa")].filter(a=>a.checked).map(a=>{ const q=_selSib(a,"fq");
+    return {pid:a.dataset.pid, size:a.dataset.size||"", color:a.dataset.color||"", max:Number(a.dataset.max)||0,
+      qty:Math.round(parseFloat(toAsciiDigits((q&&q.value)||""))||0)}; }).filter(r=>r.qty>0);
 }
 async function fulSave(dir){
   const rows=fulInputs();
@@ -1390,7 +1431,7 @@ function fulDetail(tid){
       ${rows.map(r=>{ const pr=product(r.pid); return `<tr><td>${esc(pname(pr))}${r.color?` · ${esc(r.color)}`:""}</td><td>${esc(r.size||"—")}</td>
         <td style="font-family:Arial;direction:ltr">${esc(variantSku(pr,r.size))}</td><td><b>${r.qty}</b></td></tr>`; }).join("")}</table>
     <div class="grid2" style="margin-top:10px">
-      <button class="btn btn-wine" onclick="fulCSV('${tid}')">${isAr()?"تصدير إكسل":"Export Excel"}</button>
+      <button class="btn btn-wine" onclick="fulExport('${tid}')">${isAr()?"جدول للشركة":"Sheet for 3PL"}</button>
       <button class="btn btn-ghost" onclick="fulLabels(fulRowsOf('${tid}'))">${isAr()?"ملصقات باركود":"Barcode labels"}</button></div>
     ${mgr?`<button class="btn btn-ghost btn-big" style="margin-top:8px;color:var(--wine)" onclick="fulDel('${tid}')">${I.trash} ${isAr()?"حذف النقلة (انسجّلت بالغلط)":"Delete transfer"}</button>`:""}`);
 }
@@ -1427,41 +1468,116 @@ function fulCollection(p){
   return cid? (collection_(cid).name||"") : "";
 }
 function fulCountry(p){ return prodChannelOf(p.id)==="china"? "China" : "Kuwait"; }
-function fulExport(){
+/* ===== جدول الشركة: تختار الأعمدة والمنتجات. لا تكلفة ولا سعر ولا كمياتنا — هذا شي ما يعنيهم ===== */
+const FUL_COLS=[
+  {k:"vsku", ar:"كود القطعة", en:"SKU", lock:true, v:(p,r)=>variantSku(p,r.size)},
+  {k:"bc",   ar:"الباركود", en:"Barcode", def:true, v:(p,r)=>variantSku(p,r.size)},
+  {k:"bct",  ar:"نوع الباركود (CODE128)", en:"Barcode type", v:()=>"CODE128"},
+  {k:"psku", ar:"كود المنتج بدون العمر", en:"Product SKU", v:p=>p.sku||""},
+  {k:"nen",  ar:"الاسم بالإنجليزي", en:"Product name", def:true, v:p=>p.name_en||""},
+  {k:"nar",  ar:"الاسم بالعربي", en:"Arabic name", v:p=>p.name||""},
+  {k:"age",  ar:"العمر", en:"Age / Size", def:true, v:(p,r)=>r.size||""},
+  {k:"col",  ar:"اللون", en:"Color", v:(p,r)=>r.color||""},
+  {k:"wt",   ar:"الوزن (غرام)", en:"Weight (g)", v:p=>Number(p.weight_g)>0? p.weight_g : ""},
+  {k:"qty",  ar:"الكمية المرسلة", en:"Quantity", def:true, tidOnly:true, v:(p,r)=>r.qty},
+];
+function fulColPrefs(){ try{ const a=JSON.parse(localStorage.getItem("vv_fulcols")||"null"); if(Array.isArray(a)) return a; }catch(e){} return FUL_COLS.filter(c=>c.def||c.lock).map(c=>c.k); }
+function fulExport(tid){
+  const t=tid? fulTransfers().find(x=>x.id===tid) : null;
+  const pref=fulColPrefs();
+  const anyW=(DB.products||[]).some(p=>p.active!==false && Number(p.weight_g)>0);
+  const vars=tid? [] : fulVariants();
   const noSku=(DB.products||[]).filter(p=>p.active!==false && !p.sku);
-  const noW=(DB.products||[]).filter(p=>p.active!==false && p.sku && !(Number(p.weight_g)>0));
-  const vars=fulVariants();
-  openSheet(`<div class="title">${isAr()?"جدول المنتجات والباركود":"Products + barcodes"}</div>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()
-      ?"ملف إكسل فيه كل منتج وكل عمر بسطر: الكود، والباركود، والأسماء، والعمر، والكولكشن، والوزن، وبلد الصنع، ورابط الصورة، والكميات عندنا وعندهم. هذا اللي تسلمه للشركة تدخله بنظامها."
-      :"One row per product per age, ready to import."}</div>
-    <div class="note-box">${vars.length} ${isAr()?"سطر":"rows"} · ${new Set(vars.map(v=>v.pid)).size} ${isAr()?"منتج":"products"}</div>
-    ${noW.length?`<div class="note-box" style="background:var(--wine-lt);color:var(--wine-dk)">${isAr()?"وزن القطعة ناقص في":"Missing weight:"} <b>${noW.length}</b> ${isAr()?"منتج — شركات الشحن تطلبه. تعبّيه من بطاقة المنتج.":"products"}
-      <div style="font-size:11px;margin-top:4px">${noW.slice(0,12).map(p=>esc(pname(p))).join("، ")}${noW.length>12?" …":""}</div></div>`:""}
-    ${noSku.length?`<div class="muted" style="font-size:12px">${isAr()?"ما يطلعون لأن ما لهم كود:":"Skipped (no SKU):"} ${noSku.map(p=>esc(pname(p))).join("، ")}</div>`:""}
-    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulCSV()">${isAr()?"تصدير إكسل":"Export Excel"}</button>
-    <button class="btn btn-ghost btn-big" style="margin-top:6px" onclick="fulLabelsAll()">${isAr()?"ملصقات — وحدة لكل عمر (عيّنة)":"Labels — one per variant"}</button>`);
+  openSheet(`<div class="title">${isAr()?"جدول للشركة":"Sheet for 3PL"}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${t
+      ? `${isAr()?"النقلة":"Transfer"} ${esc(String(t.at||"").slice(0,10))} · ${t.tot} ${isAr()?"قطعة":"pcs"}`
+      : (isAr()?"اختر شنو يطلع بالجدول وأي منتجات. ما يطلع فيه لا تكلفة ولا سعر ولا كمياتنا.":"Pick columns and products.")}</div>
+    <div class="sechead">${isAr()?"الأعمدة":"Columns"}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-bottom:10px">
+      ${FUL_COLS.filter(c=>!c.tidOnly || tid).map(c=>{ const dis=c.k==="wt" && !anyW;
+        return `<label style="display:flex;align-items:center;gap:8px;margin:4px 0;font-weight:400;${dis?"opacity:.45":""}">
+        <input type="checkbox" class="fc" data-k="${c.k}" ${c.lock?"checked disabled":(!dis && (pref.indexOf(c.k)>=0 || (c.tidOnly&&c.def)))?"checked":""} ${dis?"disabled":""} style="width:18px;height:18px;margin:0">
+        <span>${esc(c.ar)}${dis?` <span class="muted" style="font-size:10px">(${isAr()?"ما فيه وزن لأي منتج":"none set"})</span>`:""}</span></label>`; }).join("")}
+    </div>
+    ${tid? "" : `<div class="sechead">${isAr()?"المنتجات":"Products"}</div>${selBar()}${selHTML(vars,false)}
+      ${noSku.length?`<div class="muted" style="font-size:11px">${isAr()?"ما يطلعون لأن ما لهم كود:":"No SKU:"} ${noSku.map(p=>esc(pname(p))).join("، ")}</div>`:""}`}
+    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulCSV(${tid?`'${tid}'`:"null"})">${isAr()?"تصدير إكسل":"Export Excel"}</button>`);
+  selCount();
 }
 function csvCell(v){ const t=String(v==null?"":v); return /[",\n\r]/.test(t)? `"${t.replace(/"/g,'""')}"` : t; }
-function fulCSV(tid){
-  const rows = tid? fulRowsOf(tid) : fulVariants();
-  const head=["Variant SKU","Barcode","Barcode type","Product SKU","Product name (EN)","اسم المنتج","Age / Size","Color","Collection",
-    "Weight (g)","Country of origin","Image URL", tid? "Quantity" : "Qty our stock", ...(tid? [] : ["Qty at 3PL"])];
-  const lines=[head.map(csvCell).join(",")];
-  rows.forEach(r=>{ const p=product(r.pid); const v=variantSku(p,r.size); if(!v) return;
-    lines.push([v, v, "CODE128", p.sku, p.name_en||"", p.name||"", r.size||"", r.color||"", fulCollection(p),
-      Number(p.weight_g)>0? p.weight_g : "", fulCountry(p), pimg(p)||"",
-      tid? r.qty : prodBalance(r.pid,r.size,r.color), ...(tid? [] : [prodBalance(r.pid,r.size,r.color,LOC3)])].map(csvCell).join(",")); });
+function csvDownload(lines, name){
   const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
-  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
-  const t=tid? fulTransfers().find(x=>x.id===tid) : null;
-  a.download= t? `veevogue-3pl-${String(t.at||"").slice(0,10)}.csv` : `veevogue-products-${today()}.csv`;
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
+function fulCSV(tid){
+  const keys=[...document.querySelectorAll(".fc")].filter(x=>x.checked).map(x=>x.dataset.k);
+  const cols=FUL_COLS.filter(c=>keys.indexOf(c.k)>=0 && (!c.tidOnly || tid));
+  try{ localStorage.setItem("vv_fulcols", JSON.stringify(cols.filter(c=>!c.tidOnly).map(c=>c.k))); }catch(e){}
+  const rows= tid? fulRowsOf(tid) : selPicked();
+  if(!rows.length) return alert(isAr()?"اختر منتج واحد على الأقل":"Pick at least one product");
+  const lines=[cols.map(c=>csvCell(c.en)).join(",")];
+  rows.forEach(r=>{ const p=product(r.pid); if(!variantSku(p,r.size)) return; lines.push(cols.map(c=>csvCell(c.v(p,r))).join(",")); });
+  const t=tid? fulTransfers().find(x=>x.id===tid) : null;
+  csvDownload(lines, t? `veevogue-3pl-${String(t.at||"").slice(0,10)}.csv` : `veevogue-3pl-products-${today()}.csv`);
+}
 
-/* ===== ملصقات الباركود: ورق A4 (٣×٨) أو طابعة ملصقات ٥٠×٣٠ مم ===== */
-function fulLabelsFromInputs(){ const r=fulInputs(); if(!r.length) return alert(isAr()?"اكتب كمية":"Enter quantities"); fulLabels(r); }
-function fulLabelsAll(){ fulLabels(fulVariants().map(v=>Object.assign({},v,{qty:1}))); }
+/* ===== جدولي الداخلي: كل منتج بصورته مرة وحدة، وتحته أعماره وأكوادها والكميات عندنا وعندهم ===== */
+function fulInternal(){
+  const vars=fulVariants();
+  const groups=[]; vars.forEach(c=>{ const g=groups[groups.length-1]; if(g&&g.pid===c.pid) g.rows.push(c); else groups.push({pid:c.pid,rows:[c]}); });
+  const T=groups.reduce((a,g)=>{ g.rows.forEach(c=>{ a[0]+=prodBalance(c.pid,c.size,c.color); a[1]+=prodBalance(c.pid,c.size,c.color,LOC3); }); return a; },[0,0]);
+  openSheet(`<div class="title">${isAr()?"جدولي الداخلي":"Internal sheet"}</div>
+    <div class="note-box">${groups.length} ${isAr()?"منتج":"products"} · ${isAr()?"عندنا":"ours"} <b>${T[0]}</b> · ${isAr()?"عندهم":"3PL"} <b>${T[1]}</b></div>
+    ${groups.map(g=>{ const p=product(g.pid); const im=pimg(p);
+      const t0=g.rows.reduce((a,c)=>a+prodBalance(c.pid,c.size,c.color),0), t3=g.rows.reduce((a,c)=>a+prodBalance(c.pid,c.size,c.color,LOC3),0);
+      return `<div class="card" style="padding:10px 12px;margin-bottom:10px">
+      <div style="display:flex;gap:12px;align-items:flex-start">
+        ${im?`<img src="${esc(im)}" onclick="viewImg('${esc(im)}')" style="width:78px;height:98px;border-radius:8px;object-fit:cover;cursor:zoom-in;flex:0 0 auto">`
+            :`<div style="width:78px;height:98px;border-radius:8px;background:var(--soft);flex:0 0 auto"></div>`}
+        <div style="flex:1;min-width:0">
+          <b style="font-size:16px">${esc(p.name||"")}</b>${p.name_en?`<div class="muted" style="font-size:12px;direction:ltr;text-align:start">${esc(p.name_en)}</div>`:""}
+          <div style="font-family:Arial;font-size:12px;margin-top:2px">${esc(p.sku||"")}</div>
+          <div class="muted" style="font-size:11px;margin-top:2px">${[fulCollection(p), Number(p.weight_g)>0? `${p.weight_g} g` : (isAr()?"بدون وزن":"no weight"), fulCountry(p)].filter(Boolean).map(esc).join(" · ")}</div>
+          <div style="font-size:12px;margin-top:4px">${isAr()?"عندنا":"ours"} <b>${t0}</b> · ${isAr()?"عندهم":"3PL"} <b>${t3}</b></div>
+        </div></div>
+      <table style="font-size:12px;margin-top:8px"><tr><th>${isAr()?"العمر":"Age"}</th><th>${isAr()?"الكود":"SKU"}</th><th>${isAr()?"عندنا":"Ours"}</th><th>${isAr()?"عندهم":"3PL"}</th></tr>
+        ${g.rows.map(c=>`<tr><td>${esc(c.size||"—")}${c.color?` · ${esc(c.color)}`:""}</td><td style="font-family:Arial;direction:ltr">${esc(variantSku(p,c.size))}</td>
+          <td>${prodBalance(c.pid,c.size,c.color)}</td><td>${prodBalance(c.pid,c.size,c.color,LOC3)}</td></tr>`).join("")}</table></div>`; }).join("")}
+    <button class="btn btn-wine btn-big" onclick="fulInternalCSV()">${isAr()?"تصدير جدولي الداخلي (إكسل)":"Export internal (Excel)"}</button>`);
+}
+function fulInternalCSV(){
+  const head=["SKU","Product SKU","Product name","اسم المنتج","Age / Size","Color","Collection","Weight (g)","Country of origin","Qty our stock","Qty at 3PL"];
+  const lines=[head.map(csvCell).join(",")];
+  fulVariants().forEach(r=>{ const p=product(r.pid);
+    lines.push([variantSku(p,r.size), p.sku, p.name_en||"", p.name||"", r.size||"", r.color||"", fulCollection(p),
+      Number(p.weight_g)>0? p.weight_g : "", fulCountry(p), prodBalance(r.pid,r.size,r.color), prodBalance(r.pid,r.size,r.color,LOC3)].map(csvCell).join(",")); });
+  csvDownload(lines, `veevogue-internal-${today()}.csv`);
+}
+
+/* ===== ملصقات الباركود =====
+   الكود والباركود بنفس العرض بالضبط (النص ينمط على عرض الأعمدة).
+   مقاس الملصق تختاره أو تكتبه — يتحفظ على الجهاز. للطابعات الحرارية (زيبرا): كل ملصق صفحة. */
+function fulLabelPick(){
+  const vars=fulVariants().map(v=>Object.assign(v,{bal:prodBalance(v.pid,v.size,v.color)}));
+  openSheet(`<div class="title">${isAr()?"ملصقات باركود":"Barcode labels"}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()?"اختر المنتج فتنحط كل أعماره بعدد الموجود عندنا. عدّل العدد اللي تبي تطبعه.":"Pick products and quantities."}</div>
+    ${selBar()}${selHTML(vars,true)}
+    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulLabelsFromInputs()">${isAr()?"اطبع الملصقات":"Print labels"}</button>`);
+  selCount();
+}
+function fulLabelsFromInputs(){ const r=fulInputs(); if(!r.length) return alert(isAr()?"اختر منتج واكتب العدد":"Pick and enter quantities"); fulLabels(r); }
+/* باركود + نصه بعرض واحد: الأعمدة والنص بنفس SVG، والنص ممطوط على عرض الأعمدة بالضبط */
+function barcodeLabelSVG(txt){
+  let w; try{ w=code128Widths(txt); }catch(e){ return ""; }
+  const q=6; let x=q, bars="";
+  for(let i=0;i<w.length;i++){ const n=+w[i]; if(i%2===0) bars+=`<rect x="${x}" y="0" width="${n}" height="44"/>`; x+=n; }
+  const bw=x-q;   /* عرض الأعمدة بدون الهوامش */
+  const fs=Math.min(15, bw/ (String(txt).length*0.62));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x+q} ${44+fs*1.25+3}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" style="width:100%;height:100%;display:block">
+    <g fill="#000">${bars}</g>
+    <text x="${q}" y="${44+fs+2}" textLength="${bw}" lengthAdjust="spacingAndGlyphs" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="${fs}" fill="#000">${esc(txt)}</text></svg>`;
+}
 function fulLabels(rows){
   const items=[]; rows.forEach(r=>{ const p=product(r.pid); const v=variantSku(p,r.size); if(!v) return;
     for(let i=0;i<(Number(r.qty)||0);i++) items.push({p,v,size:r.size,color:r.color}); });
@@ -1470,31 +1586,62 @@ function fulLabels(rows){
   const w=window.open("about:blank","_blank");
   if(!w){ alert(isAr()?"اسمح بالنوافذ المنبثقة عشان الطباعة":"Allow popups to print"); return; }
   const lab=it=>{ const nm=it.p.name_en||it.p.name||""; const age=/^\d{1,2}$/.test(toAsciiDigits(String(it.size||"")))? `AGE ${it.size}` : (it.size||"");
-    return `<div class="lb"><div class="nm">${esc(nm)}</div><div class="mt">${esc(age)}${it.color?` · ${esc(it.color)}`:""}</div>
-      <div class="bc">${barcodeSVG(it.v,50)}</div><div class="cd">${esc(it.v)}</div></div>`; };
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>labels-${today()}</title><style id="pg">@page{size:A4;margin:8mm 6mm}</style><style>
+    return `<div class="lb"><div class="hd"><div class="nm">${esc(nm)}</div><div class="mt">${esc(age)}${it.color?` · ${esc(it.color)}`:""}</div></div>
+      <div class="bc">${barcodeLabelSVG(it.v)}</div></div>`; };
+  w.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>labels-${today()}</title><style id="pg"></style><style id="sz"></style><style>
     *{box-sizing:border-box} body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#eee}
-    .bar{position:sticky;top:0;z-index:5;display:flex;gap:6px;background:#fff;padding:8px;border-bottom:1px solid #ddd}
-    .bar button{flex:1;padding:12px;border:1px solid #ccc;border-radius:10px;font-weight:700;font-size:14px;background:#f4f4f2;cursor:pointer}
+    .bar{position:sticky;top:0;z-index:5;background:#fff;padding:8px;border-bottom:1px solid #ddd;font-size:13px}
+    .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+    .bar button{padding:9px 12px;border:1px solid #ccc;border-radius:9px;font-weight:700;font-size:13px;background:#f4f4f2;cursor:pointer}
     .bar button.on{background:#1C1B1A;color:#fff;border-color:#1C1B1A}
-    .sheet{display:grid;background:#fff;margin:10px auto}
-    .lb{overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5mm 2.5mm;break-inside:avoid;page-break-inside:avoid}
-    .nm{font-weight:700;font-size:9pt;line-height:1.1;max-height:2.2em;overflow:hidden;width:100%}
-    .mt{font-size:7.5pt;color:#333;margin:.3mm 0 .6mm}
-    .bc{width:100%;height:12mm}
-    .cd{font-size:8pt;letter-spacing:.6px;margin-top:.5mm;font-weight:700}
-    .a4 .sheet{grid-template-columns:repeat(3,66mm);grid-auto-rows:35mm;width:198mm;gap:0}
-    .a4 .lb{border:1px dashed #ddd}
-    .th .sheet{grid-template-columns:50mm;width:50mm;gap:0}
-    .th .lb{width:50mm;height:30mm;page-break-after:always;break-after:page}
-    .th .bc{height:11mm}
-    @media print{ .bar{display:none} body{background:#fff} .sheet{margin:0} .a4 .lb{border:none} }
-  </style></head><body class="a4">
-    <div class="bar"><button id="bA4" class="on" onclick="fmt('a4')">A4 (3×8)</button><button id="bTh" onclick="fmt('th')">50×30 mm</button>
-      <button onclick="window.print()" style="background:#1C1B1A;color:#fff">Print / PDF</button></div>
+    .bar input[type=number]{width:62px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:14px;text-align:center}
+    .bar .go{background:#1C1B1A;color:#fff;flex:1;min-width:120px}
+    .tip{color:#666;font-size:12px;line-height:1.5}
+    .sheet{display:grid;background:#fff;margin:10px auto;direction:ltr}
+    .lb{overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;break-inside:avoid;page-break-inside:avoid;background:#fff}
+    .hd{width:100%;display:none} body.nm-on .hd{display:block}
+    .nm{font-weight:700;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    .mt{color:#222}
+    .bc{width:100%;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+    .a4 .sheet{grid-template-columns:repeat(3,66mm);grid-auto-rows:35mm;width:198mm}
+    .a4 .lb{border:1px dashed #ddd;padding:2mm 3mm}
+    .roll .sheet{grid-template-columns:1fr;gap:6px;background:transparent}
+    .roll .lb{page-break-after:always;break-after:page;box-shadow:0 0 0 1px #ccc}
+    @media print{ .bar{display:none} body{background:#fff} .sheet{margin:0;gap:0!important} .lb{box-shadow:none!important;border:none!important} }
+  </style></head><body class="roll">
+    <div class="bar">
+      <div class="row"><b>مقاس الملصق:</b>
+        <button data-s="57x32">57×32</button><button data-s="50x25">50×25</button><button data-s="50x30">50×30</button><button data-s="a4">A4</button>
+        <span>عرض</span><input id="wmm" type="number" step="1"><span>×</span><input id="hmm" type="number" step="1"><span>مم</span></div>
+      <div class="row"><label><input type="checkbox" id="nmChk"> اسم المنتج والعمر فوق الباركود</label>
+        <button class="go" onclick="window.print()">طباعة</button></div>
+      <div class="tip">زيبرا: اختر الطابعة، وخل المقاس نفس مقاس الملصق، والتكبير «الحجم الفعلي 100%»، والهوامش «بدون».</div>
+    </div>
     <div class="sheet">${items.map(lab).join("")}</div>
-    <script>function fmt(k){document.body.className=k;document.getElementById('bA4').className=k==='a4'?'on':'';document.getElementById('bTh').className=k==='th'?'on':'';
-      document.getElementById('pg').textContent=k==='a4'?'@page{size:A4;margin:8mm 6mm}':'@page{size:50mm 30mm;margin:0}';}<\/script>
+    <script>
+    function get(k,d){ try{ return localStorage.getItem(k)||d; }catch(e){ return d; } }
+    function put(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+    function apply(){
+      var s=get('vv_lbl','57x32'), nm=get('vv_lblnm','0')==='1';
+      document.getElementById('nmChk').checked=nm; document.body.classList.toggle('nm-on',nm);
+      [].forEach.call(document.querySelectorAll('[data-s]'),function(b){ b.className=(b.getAttribute('data-s')===s)?'on':''; });
+      if(s==='a4'){ document.body.classList.remove('roll'); document.body.classList.add('a4');
+        document.getElementById('pg').textContent='@page{size:A4;margin:8mm 6mm}'; document.getElementById('sz').textContent='.nm{font-size:9pt}.mt{font-size:7.5pt}';
+        document.getElementById('wmm').value=''; document.getElementById('hmm').value=''; return; }
+      var p=s.split('x'), W=+p[0], H=+p[1];
+      document.body.classList.remove('a4'); document.body.classList.add('roll');
+      document.getElementById('wmm').value=W; document.getElementById('hmm').value=H;
+      var pad=Math.max(1.5, Math.min(W,H)*0.07);
+      document.getElementById('pg').textContent='@page{size:'+W+'mm '+H+'mm;margin:0}';
+      document.getElementById('sz').textContent='.roll .sheet{width:'+W+'mm}.roll .lb{width:'+W+'mm;height:'+H+'mm;padding:'+pad+'mm '+(pad*1.3)+'mm}'
+        +'.nm{font-size:'+(H*0.25).toFixed(1)+'pt}.mt{font-size:'+(H*0.2).toFixed(1)+'pt;margin-bottom:'+(H*0.02).toFixed(2)+'mm}';
+    }
+    [].forEach.call(document.querySelectorAll('[data-s]'),function(b){ b.onclick=function(){ put('vv_lbl',b.getAttribute('data-s')); apply(); }; });
+    function custom(){ var W=+document.getElementById('wmm').value, H=+document.getElementById('hmm').value; if(W>=15&&H>=10&&W<=120&&H<=120){ put('vv_lbl',W+'x'+H); apply(); } }
+    document.getElementById('wmm').onchange=custom; document.getElementById('hmm').onchange=custom;
+    document.getElementById('nmChk').onchange=function(){ put('vv_lblnm',this.checked?'1':'0'); apply(); };
+    apply();
+    <\/script>
   </body></html>`);
   w.document.close();
 }
@@ -1790,7 +1937,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.64";
+const APP_VERSION="2026-08-13.65";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
