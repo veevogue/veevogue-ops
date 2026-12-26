@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!--APPV:2026-08-13.63:APPV-->
+<!--APPV:2026-08-13.64:APPV-->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>VEEVOGUE — نظام المشغل</title>
@@ -1027,7 +1027,12 @@ window.addEventListener("unhandledrejection", ev=>{ if(ev) vvErr(ev.reason, "app
    قاعدة ثابتة: الرصيد يُحسب من الحركات ولا يُكتب مباشرة أبداً.
    أي تصحيح يُسجَّل كحركة جرد باسمك وتاريخه — فتعرف دائماً وين راح الفرق. */
 const STOCK_REASON={opening:"رصيد افتتاحي", receive:"استلام شراء", issue:"صرف للإنتاج",
-  produce:"إنتاج جاهز", adjust:"جرد / تصحيح", ret:"مرتجع", sale:"بيع", scrap:"هدر", fix:"رجع للتصليح"};
+  produce:"إنتاج جاهز", adjust:"جرد / تصحيح", ret:"مرتجع", sale:"بيع", scrap:"هدر", fix:"رجع للتصليح",
+  to3pl:"نقل لمخزن الفل فيلمنت", from3pl:"رجع من مخزن الفل فيلمنت"};
+/* المخازن: مخزننا (location فاضي) ومخزن شركة الفل فيلمنت (3pl). كل نقلة = حركتين بنفس الرقم */
+const LOC3="3pl";
+function locOf(m){ return (m&&m.location)||"main"; }
+function locLabel(l){ return (l||"main")===LOC3? (isAr()?"مخزن الفل فيلمنت":"Fulfillment") : (isAr()?"مخزننا":"Our stock"); }
 
 function moveKey(m){ return m.item_kind==="product"
   ? `p:${m.product_id}|${m.size||""}|${m.color||""}` : `m:${m.material_id}`; }
@@ -1037,8 +1042,8 @@ function matBalance(mid){
   return (DB.moves||[]).filter(x=>x.item_kind!=="product" && x.material_id===mid)
     .reduce((a,x)=>a+(Number(x.qty)||0),0);
 }
-function prodBalance(pid,size,color){
-  return (DB.moves||[]).filter(x=>x.item_kind==="product" && x.product_id===pid
+function prodBalance(pid,size,color,loc){
+  return (DB.moves||[]).filter(x=>x.item_kind==="product" && x.product_id===pid && locOf(x)===(loc||"main")
       && (size==null||(x.size||"")===(size||"")) && (color==null||(x.color||"")===(color||"")))
     .reduce((a,x)=>a+(Number(x.qty)||0),0);
 }
@@ -1157,19 +1162,23 @@ async function issueForOrder(orderId){
 }
 
 /* ---- إدخال يدوي: رصيد افتتاحي أو جرد ---- */
-function stockEntry(kind, id, size, color){
+function stockEntry(kind, id, size, color, loc){
   const isProd = kind==="product";
+  const L3 = isProd && loc===LOC3;
   const it = isProd? product(id) : material(id);
-  const cur = isProd? prodBalance(id,size,color) : matBalance(id);
+  const cur = isProd? prodBalance(id,size,color,loc) : matBalance(id);
   const unit = isProd? (isAr()?"قطعة":"pc") : (it.unit||"متر");
   openSheet(`<div class="title">${isAr()?"حركة مخزون":"Stock move"} — ${esc(isProd?pname(it):it.name)}</div>
+    ${L3?`<div class="muted" style="font-size:12px;margin-bottom:4px">${locLabel(LOC3)} · ${isAr()?"عمر":"age"} ${esc(size||"—")}</div>`:""}
     <div class="note-box">${isAr()?"الرصيد الحالي":"Current"}: <b>${Math.round(cur*100)/100}</b> ${esc(unit)}</div>
     <label>${isAr()?"نوع الحركة":"Type"}</label>
-    <select id="sm_reason">
+    <select id="sm_reason">${L3?`
+      <option value="adjust">${isAr()?"جرد حسب تقريرهم":"Stocktake (their report)"}</option>
+      <option value="sale">${STOCK_REASON.sale}</option>`:`
       <option value="opening">${STOCK_REASON.opening}</option>
       <option value="adjust">${STOCK_REASON.adjust}</option>
       <option value="ret">${STOCK_REASON.ret}</option>
-      <option value="scrap">${STOCK_REASON.scrap}</option>
+      <option value="scrap">${STOCK_REASON.scrap}</option>`}
     </select>
     <label id="sm_lbl">${isAr()?"الرصيد الصحيح (الموجود فعلاً)":"Actual on hand"}</label>
     <input id="sm_qty" inputmode="decimal" placeholder="${esc(unit)}">
@@ -1178,30 +1187,31 @@ function stockEntry(kind, id, size, color){
       ? "بالرصيد الافتتاحي والجرد: اكتب <b>الموجود فعلاً</b> والنظام يسجّل الفرق. بالمرتجع والهدر: اكتب <b>الكمية</b> فقط."
       : "Opening/stocktake: enter actual on hand. Return/scrap: enter the amount."}</div>
     <button class="btn btn-ok btn-big" style="margin-top:10px"
-      onclick="stockEntrySave('${kind}','${id}','${esc(size||"")}','${esc(color||"")}')">${t("save")}</button>
-    ${stockHistory(kind,id,size,color)}`);
+      onclick="stockEntrySave('${kind}','${id}','${esc(size||"")}','${esc(color||"")}','${L3?LOC3:""}')">${t("save")}</button>
+    ${stockHistory(kind,id,size,color,L3?LOC3:"")}`);
 }
-async function stockEntrySave(kind,id,size,color){
-  const reason=el("sm_reason").value, v=parseFloat(el("sm_qty").value);
+async function stockEntrySave(kind,id,size,color,loc){
+  const reason=el("sm_reason").value, v=parseFloat(toAsciiDigits(el("sm_qty").value));
   if(isNaN(v)) return alert(isAr()?"اكتب الكمية":"Qty?");
   const isProd=kind==="product";
   const it=isProd? product(id) : material(id);
-  const cur=isProd? prodBalance(id,size||null,color||null) : matBalance(id);
+  const cur=isProd? prodBalance(id,size||null,color||null,loc||null) : matBalance(id);
   let qty=v;
   if(reason==="opening"||reason==="adjust") qty=Math.round((v-cur)*100)/100;   /* الفرق */
-  else if(reason==="scrap") qty=-Math.abs(v);
+  else if(reason==="scrap"||reason==="sale") qty=-Math.abs(v);
   else qty=Math.abs(v);
   if(!qty) { closeSheet(); return; }
   await addMove({item_kind:isProd?"product":"material",
     material_id:isProd?null:id, product_id:isProd?id:null, size:size||null, color:color||null,
-    qty, unit:isProd?"قطعة":(it.unit||"متر"), reason, note:el("sm_note").value||null});
+    qty, unit:isProd?"قطعة":(it.unit||"متر"), reason, note:el("sm_note").value||null,
+    location:(isProd&&loc===LOC3)? LOC3 : null});
   await logIt(reason,"stock_moves",id,`${qty>0?"+":""}${qty} — ${isProd?pname(it):it.name}`);
   closeSheet(); render();
 }
-function stockHistory(kind,id,size,color){
+function stockHistory(kind,id,size,color,loc){
   const isProd=kind==="product";
   const list=(DB.moves||[]).filter(x=> isProd
-      ? (x.item_kind==="product" && x.product_id===id && (x.size||"")===(size||"") && (x.color||"")===(color||""))
+      ? (x.item_kind==="product" && x.product_id===id && (x.size||"")===(size||"") && (x.color||"")===(color||"") && locOf(x)===(loc||"main"))
       : (x.item_kind!=="product" && x.material_id===id)).slice(0,25);
   if(!list.length) return "";
   const mgr=session&&session.role==="manager";
@@ -1220,7 +1230,8 @@ async function stockMoveDel(mid){
   const m=(DB.moves||[]).find(x=>x.id===mid); if(!m) return;
   const isProd=m.item_kind==="product";
   const nm=isProd? pname(product(m.product_id)) : (material(m.material_id)||{}).name||"—";
-  const before=isProd? prodBalance(m.product_id,m.size,m.color) : matBalance(m.material_id);
+  if(m.ref_table==="transfer" && m.ref_id) return fulDel(m.ref_id);   /* النقلة تنحذف كاملة بحركتيها */
+  const before=isProd? prodBalance(m.product_id,m.size,m.color,locOf(m)) : matBalance(m.material_id);
   const after=Math.round((before-(Number(m.qty)||0))*100)/100;
   const po=(m.ref_table==="purchases"&&m.ref_id)? (DB.purchases||[]).find(p=>p.id===m.ref_id) : null;
   const msg=isAr()
@@ -1247,6 +1258,245 @@ async function stockMoveDel(mid){
   await logIt("del","stock_moves",mid, `${nm} · ${m.qty}`);
   closeSheet(); render();
   toast(isAr()?`انحذفت الحركة — الرصيد صار ${after}`:`Deleted — balance ${after}`, 5000);
+}
+
+/* ===== الباركود — Code128 (B) من كود المقاس نفسه: V-MO-105 ===== */
+const C128=["212222","222122","222221","121223","121322","131222","122213","122312","132212","221213","221312","231212","112232","122132","122231","113222","123122","123221","223211","221132","221231","213212","223112","312131","311222","321122","321221","312212","322112","322211","212123","212321","232121","111323","131123","131321","112313","132113","132311","211313","231113","231311","112133","112331","132131","113123","113321","133121","313121","211331","231131","213113","213311","213131","311123","311321","331121","312113","312311","332111","314111","221411","431111","111224","111422","121124","121421","141122","141221","112214","112412","122114","122411","142112","142211","241211","221114","413111","241112","134111","111242","121142","121241","114212","124112","124211","411212","421112","421211","212141","214121","412121","111143","111341","131141","114113","114311","411113","411311","113141","114131","311141","411131","211412","211214","211232","2331112"];
+function code128Widths(txt){
+  const v=[...String(txt||"")].map(ch=>{ const c=ch.charCodeAt(0)-32; if(c<0||c>94) throw new Error("bad char"); return c; });
+  let sum=104; v.forEach((c,i)=>sum+=c*(i+1));
+  return [104, ...v, sum%103, 106].map(c=>C128[c]).join("");
+}
+/* يرجّع SVG: الأعمدة بس — النص يكتب تحته بخط عادي */
+function barcodeSVG(txt, h){
+  let w; try{ w=code128Widths(txt); }catch(e){ return ""; }
+  const q=10; let x=q, bars="";
+  for(let i=0;i<w.length;i++){ const n=+w[i]; if(i%2===0) bars+=`<rect x="${x}" y="0" width="${n}" height="${h||50}"/>`; x+=n; }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x+q} ${h||50}" preserveAspectRatio="none" shape-rendering="crispEdges" style="width:100%;height:100%;display:block"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${bars}</g></svg>`;
+}
+/* كود القطعة = كود المنتج + العمر. المقاس اللي مو رقم يلتصق بشرطة، وبدون مقاس = كود المنتج */
+function variantSku(p, size){
+  if(!p || !p.sku) return "";
+  const a=skuWithAge(p.sku,size); if(a) return a;
+  const z=String(size||"").trim().replace(/\s+/g,"").toUpperCase();
+  return z? `${p.sku}-${z}` : p.sku;
+}
+
+/* ===== مخزن شركة الفل فيلمنت ===== */
+function fulBar(){
+  const n=fulTransfers().length;
+  return `<div class="card" style="padding:10px 12px;margin-bottom:12px">
+    <div class="title" style="font-size:15px;margin-bottom:6px">${I.pack} ${locLabel(LOC3)}</div>
+    <div class="grid2">
+      <button class="btn btn-wine" onclick="fulSheet('to')">${isAr()?"نقل لمخزنهم":"Send to 3PL"}</button>
+      <button class="btn btn-ghost" onclick="fulSheet('from')">${isAr()?"رجّع من مخزنهم":"Return from 3PL"}</button>
+      <button class="btn btn-ghost" onclick="fulLog()">${isAr()?"سجل النقلات":"Transfers"}${n?` (${n})`:""}</button>
+      <button class="btn btn-ghost" onclick="fulExport()">${isAr()?"جدول المنتجات والباركود":"Products + barcodes"}</button>
+    </div></div>`;
+}
+/* القطع اللي تقدر تنقلها: كل منتج+عمر+لون فيه رصيد بالمخزن المصدر */
+function fulAvail(loc){
+  const seen={};
+  (DB.moves||[]).filter(m=>m.item_kind==="product" && locOf(m)===(loc||"main")).forEach(m=>{
+    const k=`${m.product_id}|${m.size||""}|${m.color||""}`;
+    if(!seen[k]) seen[k]={pid:m.product_id, size:m.size||"", color:m.color||""};
+  });
+  const ageN=(v)=>{ const x=parseFloat(toAsciiDigits(String(v||"")).replace(/[^0-9.]/g,"")); return isFinite(x)? x : 1e9; };
+  return Object.values(seen).map(c=>Object.assign(c,{bal:prodBalance(c.pid,c.size,c.color,loc)}))
+    .filter(c=>c.bal>0 && product(c.pid).id)
+    .sort((a,b)=>pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar") || ageN(a.size)-ageN(b.size));
+}
+function fulSheet(dir){
+  const src = dir==="from"? LOC3 : "main";
+  const list=fulAvail(src);
+  const groups=[]; list.forEach(c=>{ const g=groups[groups.length-1]; if(g&&g.pid===c.pid) g.rows.push(c); else groups.push({pid:c.pid,rows:[c]}); });
+  let i=0;
+  openSheet(`<div class="title">${dir==="from"? (isAr()?"رجّع من مخزن الفل فيلمنت":"Return from 3PL") : (isAr()?"نقل لمخزن الفل فيلمنت":"Send to 3PL")}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()
+      ? `اكتب كم قطعة من كل عمر. الرقم الرمادي هو الموجود ب${locLabel(src)}.`
+      : "Enter pieces per age."}</div>
+    ${groups.length? groups.map(g=>{ const pr=product(g.pid); return `<div class="card" style="padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <div><b>${esc(pname(pr))}</b> <span class="muted" style="font-family:Arial;font-size:11px">${esc(pr.sku||"")}</span></div>
+        <button class="btn btn-ghost" style="width:auto;padding:3px 10px;font-size:12px" onclick="fulAll('${g.pid}')">${isAr()?"الكل":"All"}</button></div>
+      ${g.rows.map(c=>`<div class="lineitem" style="padding:4px 0">
+        <div style="flex:1">${isAr()?"عمر":"age"} <b>${esc(c.size||"—")}</b>${c.color?` · ${esc(c.color)}`:""}
+          <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr"> ${esc(variantSku(pr,c.size))}</span></div>
+        <span class="muted" style="font-size:12px;min-width:34px;text-align:center">${Math.round(c.bal*100)/100}</span>
+        <input class="fq" data-i="${i++}" data-pid="${c.pid}" data-size="${esc(c.size)}" data-color="${esc(c.color)}" data-max="${c.bal}"
+          inputmode="numeric" placeholder="0" style="width:64px;text-align:center;margin:0 0 0 6px"></div>`).join("")}</div>`; }).join("")
+      : `<div class="empty">${isAr()?`ما فيه رصيد ب${locLabel(src)}`:"Nothing in stock"}</div>`}
+    ${groups.length?`<label>${isAr()?"ملاحظة (رقم الشحنة / السائق…)":"Note"}</label><input id="fq_note">
+    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulSave('${dir==="from"?"from":"to"}')">${I.done} ${dir==="from"?(isAr()?"سجّل الإرجاع":"Record return"):(isAr()?"سجّل النقل":"Record transfer")}</button>
+    <button class="btn btn-ghost btn-big" style="margin-top:6px" onclick="fulLabelsFromInputs()">${isAr()?"اطبع ملصقات بس (بدون نقل)":"Print labels only"}</button>`:""}`);
+}
+function fulAll(pid){ document.querySelectorAll(`.fq[data-pid="${pid}"]`).forEach(x=>x.value=x.dataset.max); }
+function fulInputs(){
+  return [...document.querySelectorAll(".fq")].map(x=>({pid:x.dataset.pid, size:x.dataset.size||"", color:x.dataset.color||"",
+    max:Number(x.dataset.max)||0, qty:Math.round(parseFloat(toAsciiDigits(x.value||""))||0)})).filter(r=>r.qty>0);
+}
+async function fulSave(dir){
+  const rows=fulInputs();
+  if(!rows.length) return alert(isAr()?"اكتب كمية لقطعة وحدة على الأقل":"Enter at least one quantity");
+  const over=rows.filter(r=>r.qty>r.max);
+  if(over.length) return alert((isAr()?"الكمية أكثر من الموجود:\n\n":"More than available:\n\n")
+    + over.map(r=>`${pname(product(r.pid))} · ${r.size||"—"}: ${r.qty} / ${r.max}`).join("\n"));
+  const tot=rows.reduce((a,r)=>a+r.qty,0);
+  if(!confirm(isAr()? `${dir==="from"?"تسجيل إرجاع":"تسجيل نقل"} ${tot} قطعة (${rows.length} مقاس)؟` : `Record ${tot} pcs?`)) return;
+  const tid=newId(), at=new Date().toISOString(), note=(el("fq_note")||{}).value||null;
+  const actor=(session&&session.role==="manager")?"manager":(session&&session.workerId? wname(worker(session.workerId)) : "—");
+  const reason= dir==="from"? "from3pl" : "to3pl";
+  const out=[];
+  rows.forEach(r=>{
+    const base={item_kind:"product", product_id:r.pid, size:r.size||null, color:r.color||null, unit:"قطعة",
+      reason, ref_table:"transfer", ref_id:tid, note, actor, at};
+    out.push({...base, id:newId(), qty: dir==="from"? r.qty : -r.qty, location:null});
+    out.push({...base, id:newId(), qty: dir==="from"? -r.qty : r.qty, location:LOC3});
+  });
+  const {error}=await sb.from("stock_moves").insert(out);
+  if(error && !/queued/i.test(error.message||"")) return alert(error.message);
+  out.forEach(m=>{ if(!(DB.moves||[]).some(x=>x.id===m.id)) (DB.moves=DB.moves||[]).unshift(m); });
+  cacheDB();
+  await logIt(reason,"stock_moves",tid, `${tot} ${isAr()?"قطعة":"pcs"}`);
+  render(); fulDetail(tid);
+}
+/* النقلات: كل رقم نقلة = سطر */
+function fulTransfers(){
+  const by={};
+  (DB.moves||[]).filter(m=>m.ref_table==="transfer" && m.ref_id && locOf(m)===LOC3).forEach(m=>{
+    const t=by[m.ref_id]=by[m.ref_id]||{id:m.ref_id, at:m.at, reason:m.reason, note:m.note, rows:[], tot:0};
+    t.rows.push(m); t.tot+=Math.abs(Number(m.qty)||0);
+  });
+  return Object.values(by).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+}
+function fulLog(){
+  const L=fulTransfers();
+  openSheet(`<div class="title">${isAr()?"سجل النقلات":"Transfers"} — ${locLabel(LOC3)}</div>
+    ${L.length? L.map(t=>`<div class="lineitem" style="cursor:pointer" onclick="fulDetail('${t.id}')">
+      <div style="flex:1"><b>${t.reason==="from3pl"? (isAr()?"↩ إرجاع":"↩ Return") : (isAr()?"← نقل":"→ Sent")}</b> · ${esc(String(t.at||"").slice(0,10))}
+        <div class="muted" style="font-size:12px">${new Set(t.rows.map(r=>r.product_id)).size} ${isAr()?"منتج":"products"} · ${t.rows.length} ${isAr()?"مقاس":"sizes"}${t.note?` · ${esc(t.note)}`:""}</div></div>
+      <b>${t.tot}</b></div>`).join("") : `<div class="empty">${isAr()?"ما فيه نقلات":"None yet"}</div>`}`);
+}
+function fulRowsOf(tid){
+  return (DB.moves||[]).filter(m=>m.ref_table==="transfer" && m.ref_id===tid && locOf(m)===LOC3)
+    .map(m=>({pid:m.product_id, size:m.size||"", color:m.color||"", qty:Math.abs(Number(m.qty)||0)}));
+}
+function fulDetail(tid){
+  const t=fulTransfers().find(x=>x.id===tid); if(!t) return;
+  const rows=fulRowsOf(tid); const mgr=session&&session.role==="manager";
+  openSheet(`<div class="title">${t.reason==="from3pl"?(isAr()?"إرجاع من مخزن الفل فيلمنت":"Return"):(isAr()?"نقل لمخزن الفل فيلمنت":"Transfer")}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(String(t.at||"").slice(0,16).replace("T"," "))}${t.note?` · ${esc(t.note)}`:""} · <b>${t.tot}</b> ${isAr()?"قطعة":"pcs"}</div>
+    <table style="font-size:13px"><tr><th>${isAr()?"المنتج":"Product"}</th><th>${isAr()?"العمر":"Age"}</th><th>${isAr()?"الكود":"SKU"}</th><th>${isAr()?"العدد":"Qty"}</th></tr>
+      ${rows.map(r=>{ const pr=product(r.pid); return `<tr><td>${esc(pname(pr))}${r.color?` · ${esc(r.color)}`:""}</td><td>${esc(r.size||"—")}</td>
+        <td style="font-family:Arial;direction:ltr">${esc(variantSku(pr,r.size))}</td><td><b>${r.qty}</b></td></tr>`; }).join("")}</table>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn btn-wine" onclick="fulCSV('${tid}')">${isAr()?"تصدير إكسل":"Export Excel"}</button>
+      <button class="btn btn-ghost" onclick="fulLabels(fulRowsOf('${tid}'))">${isAr()?"ملصقات باركود":"Barcode labels"}</button></div>
+    ${mgr?`<button class="btn btn-ghost btn-big" style="margin-top:8px;color:var(--wine)" onclick="fulDel('${tid}')">${I.trash} ${isAr()?"حذف النقلة (انسجّلت بالغلط)":"Delete transfer"}</button>`:""}`);
+}
+async function fulDel(tid){
+  if(!(session&&session.role==="manager")) return;
+  const t=fulTransfers().find(x=>x.id===tid);
+  /* بعدها صار بيع أو جرد عندهم؟ الحذف يخلي رصيد بالسالب — نقول قبل */
+  const neg=(DB.moves||[]).filter(m=>m.ref_table==="transfer" && m.ref_id===tid)
+    .filter(m=>prodBalance(m.product_id,m.size||"",m.color||"",locOf(m))-(Number(m.qty)||0) < 0)
+    .map(m=>`${pname(product(m.product_id))} · ${m.size||"—"} (${locLabel(locOf(m))})`);
+  if(!confirm((isAr()? `حذف النقلة كاملة (${t?t.tot:""} قطعة)؟ ترجع الأرصدة مثل ما كانت قبلها.` : "Delete the whole transfer?")
+    + (neg.length? (isAr()? `\n\n⚠️ بعد النقلة صارت حركات ثانية، فالحذف بيخلي الرصيد بالسالب في:\n${neg.join("\n")}` : `\n\nWill go negative:\n${neg.join("\n")}`) : ""))) return;
+  const {error}=await sb.from("stock_moves").delete().eq("ref_table","transfer").eq("ref_id",tid);
+  if(error && !/queued/i.test(error.message||"")) return alert(error.message);
+  DB.moves=(DB.moves||[]).filter(m=>!(m.ref_table==="transfer" && m.ref_id===tid));
+  cacheDB(); await logIt("del","stock_moves",tid, isAr()?"حذف نقلة الفل فيلمنت":"delete transfer");
+  closeSheet(); render(); toast(isAr()?"انحذفت النقلة — الأرصدة رجعت":"Transfer deleted", 4000);
+}
+
+/* ===== جدول المنتجات للفل فيلمنت: كل منتج وكل عمر بسطر ===== */
+function fulVariants(){
+  const out=[], seen=new Set();
+  const add=(p,size,color)=>{ const k=`${p.id}|${size||""}|${color||""}`; if(seen.has(k)) return; seen.add(k); out.push({pid:p.id,size:size||"",color:color||""}); };
+  (DB.products||[]).filter(p=>p.active!==false && p.sku).forEach(p=>{
+    Object.keys(p.size_chart||{}).forEach(sz=>add(p,sz,""));
+  });
+  (DB.moves||[]).filter(m=>m.item_kind==="product").forEach(m=>{ const p=product(m.product_id); if(p.id && p.sku && p.active!==false) add(p,m.size,m.color); });
+  const ageN=(v)=>{ const x=parseFloat(toAsciiDigits(String(v||"")).replace(/[^0-9.]/g,"")); return isFinite(x)? x : 1e9; };
+  return out.sort((a,b)=>pname(product(a.pid)).localeCompare(pname(product(b.pid)),"ar") || ageN(a.size)-ageN(b.size));
+}
+function fulCollection(p){
+  const d=designOfProduct(p); let cid=d&&d.collection_id;
+  if(!cid && isReadyProd(p) && p.ready_id){ const r=ready_(p.ready_id); cid=r&&r.collection_id; }
+  return cid? (collection_(cid).name||"") : "";
+}
+function fulCountry(p){ return prodChannelOf(p.id)==="china"? "China" : "Kuwait"; }
+function fulExport(){
+  const noSku=(DB.products||[]).filter(p=>p.active!==false && !p.sku);
+  const noW=(DB.products||[]).filter(p=>p.active!==false && p.sku && !(Number(p.weight_g)>0));
+  const vars=fulVariants();
+  openSheet(`<div class="title">${isAr()?"جدول المنتجات والباركود":"Products + barcodes"}</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">${isAr()
+      ?"ملف إكسل فيه كل منتج وكل عمر بسطر: الكود، والباركود، والأسماء، والعمر، والكولكشن، والوزن، وبلد الصنع، ورابط الصورة، والكميات عندنا وعندهم. هذا اللي تسلمه للشركة تدخله بنظامها."
+      :"One row per product per age, ready to import."}</div>
+    <div class="note-box">${vars.length} ${isAr()?"سطر":"rows"} · ${new Set(vars.map(v=>v.pid)).size} ${isAr()?"منتج":"products"}</div>
+    ${noW.length?`<div class="note-box" style="background:var(--wine-lt);color:var(--wine-dk)">${isAr()?"وزن القطعة ناقص في":"Missing weight:"} <b>${noW.length}</b> ${isAr()?"منتج — شركات الشحن تطلبه. تعبّيه من بطاقة المنتج.":"products"}
+      <div style="font-size:11px;margin-top:4px">${noW.slice(0,12).map(p=>esc(pname(p))).join("، ")}${noW.length>12?" …":""}</div></div>`:""}
+    ${noSku.length?`<div class="muted" style="font-size:12px">${isAr()?"ما يطلعون لأن ما لهم كود:":"Skipped (no SKU):"} ${noSku.map(p=>esc(pname(p))).join("، ")}</div>`:""}
+    <button class="btn btn-wine btn-big" style="margin-top:10px" onclick="fulCSV()">${isAr()?"تصدير إكسل":"Export Excel"}</button>
+    <button class="btn btn-ghost btn-big" style="margin-top:6px" onclick="fulLabelsAll()">${isAr()?"ملصقات — وحدة لكل عمر (عيّنة)":"Labels — one per variant"}</button>`);
+}
+function csvCell(v){ const t=String(v==null?"":v); return /[",\n\r]/.test(t)? `"${t.replace(/"/g,'""')}"` : t; }
+function fulCSV(tid){
+  const rows = tid? fulRowsOf(tid) : fulVariants();
+  const head=["Variant SKU","Barcode","Barcode type","Product SKU","Product name (EN)","اسم المنتج","Age / Size","Color","Collection",
+    "Weight (g)","Country of origin","Image URL", tid? "Quantity" : "Qty our stock", ...(tid? [] : ["Qty at 3PL"])];
+  const lines=[head.map(csvCell).join(",")];
+  rows.forEach(r=>{ const p=product(r.pid); const v=variantSku(p,r.size); if(!v) return;
+    lines.push([v, v, "CODE128", p.sku, p.name_en||"", p.name||"", r.size||"", r.color||"", fulCollection(p),
+      Number(p.weight_g)>0? p.weight_g : "", fulCountry(p), pimg(p)||"",
+      tid? r.qty : prodBalance(r.pid,r.size,r.color), ...(tid? [] : [prodBalance(r.pid,r.size,r.color,LOC3)])].map(csvCell).join(",")); });
+  const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  const t=tid? fulTransfers().find(x=>x.id===tid) : null;
+  a.download= t? `veevogue-3pl-${String(t.at||"").slice(0,10)}.csv` : `veevogue-products-${today()}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
+/* ===== ملصقات الباركود: ورق A4 (٣×٨) أو طابعة ملصقات ٥٠×٣٠ مم ===== */
+function fulLabelsFromInputs(){ const r=fulInputs(); if(!r.length) return alert(isAr()?"اكتب كمية":"Enter quantities"); fulLabels(r); }
+function fulLabelsAll(){ fulLabels(fulVariants().map(v=>Object.assign({},v,{qty:1}))); }
+function fulLabels(rows){
+  const items=[]; rows.forEach(r=>{ const p=product(r.pid); const v=variantSku(p,r.size); if(!v) return;
+    for(let i=0;i<(Number(r.qty)||0);i++) items.push({p,v,size:r.size,color:r.color}); });
+  if(!items.length) return alert(isAr()?"ما فيه ملصقات":"No labels");
+  if(items.length>2000 && !confirm(isAr()?`${items.length} ملصق — متأكد؟`:`${items.length} labels?`)) return;
+  const w=window.open("about:blank","_blank");
+  if(!w){ alert(isAr()?"اسمح بالنوافذ المنبثقة عشان الطباعة":"Allow popups to print"); return; }
+  const lab=it=>{ const nm=it.p.name_en||it.p.name||""; const age=/^\d{1,2}$/.test(toAsciiDigits(String(it.size||"")))? `AGE ${it.size}` : (it.size||"");
+    return `<div class="lb"><div class="nm">${esc(nm)}</div><div class="mt">${esc(age)}${it.color?` · ${esc(it.color)}`:""}</div>
+      <div class="bc">${barcodeSVG(it.v,50)}</div><div class="cd">${esc(it.v)}</div></div>`; };
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>labels-${today()}</title><style id="pg">@page{size:A4;margin:8mm 6mm}</style><style>
+    *{box-sizing:border-box} body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#eee}
+    .bar{position:sticky;top:0;z-index:5;display:flex;gap:6px;background:#fff;padding:8px;border-bottom:1px solid #ddd}
+    .bar button{flex:1;padding:12px;border:1px solid #ccc;border-radius:10px;font-weight:700;font-size:14px;background:#f4f4f2;cursor:pointer}
+    .bar button.on{background:#1C1B1A;color:#fff;border-color:#1C1B1A}
+    .sheet{display:grid;background:#fff;margin:10px auto}
+    .lb{overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5mm 2.5mm;break-inside:avoid;page-break-inside:avoid}
+    .nm{font-weight:700;font-size:9pt;line-height:1.1;max-height:2.2em;overflow:hidden;width:100%}
+    .mt{font-size:7.5pt;color:#333;margin:.3mm 0 .6mm}
+    .bc{width:100%;height:12mm}
+    .cd{font-size:8pt;letter-spacing:.6px;margin-top:.5mm;font-weight:700}
+    .a4 .sheet{grid-template-columns:repeat(3,66mm);grid-auto-rows:35mm;width:198mm;gap:0}
+    .a4 .lb{border:1px dashed #ddd}
+    .th .sheet{grid-template-columns:50mm;width:50mm;gap:0}
+    .th .lb{width:50mm;height:30mm;page-break-after:always;break-after:page}
+    .th .bc{height:11mm}
+    @media print{ .bar{display:none} body{background:#fff} .sheet{margin:0} .a4 .lb{border:none} }
+  </style></head><body class="a4">
+    <div class="bar"><button id="bA4" class="on" onclick="fmt('a4')">A4 (3×8)</button><button id="bTh" onclick="fmt('th')">50×30 mm</button>
+      <button onclick="window.print()" style="background:#1C1B1A;color:#fff">Print / PDF</button></div>
+    <div class="sheet">${items.map(lab).join("")}</div>
+    <script>function fmt(k){document.body.className=k;document.getElementById('bA4').className=k==='a4'?'on':'';document.getElementById('bTh').className=k==='th'?'on':'';
+      document.getElementById('pg').textContent=k==='a4'?'@page{size:A4;margin:8mm 6mm}':'@page{size:50mm 30mm;margin:0}';}<\/script>
+  </body></html>`);
+  w.document.close();
 }
 
 /* ---- شاشة المخزون ---- */
@@ -1292,20 +1542,26 @@ function tabStock(){
     const g=[]; list.forEach(c=>{ const last=g[g.length-1]; if(last && last.pid===c.pid) last.rows.push(c); else g.push({pid:c.pid, rows:[c]}); });
     return g.map(x=>{ const pr=product(x.pid);
       const tot=x.rows.reduce((a,c)=>a+prodBalance(c.pid,c.size,c.color),0);
+      const tot3=x.rows.reduce((a,c)=>a+prodBalance(c.pid,c.size,c.color,LOC3),0);
       return `<div class="card" style="padding:10px 12px;margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:2px">
           <div><b style="font-size:16px">${esc(pname(pr))}</b>${isReadyProd(pr)?` <span class="chip" style="background:var(--wine-lt);color:var(--wine-dk);font-size:10px">${isAr()?"جاهز":"ready"}</span>`:""}
             ${pr.sku?`<span class="muted" style="font-size:11px"> ${esc(pr.sku)}</span>`:""}</div>
           <div style="text-align:end"><b style="font-size:18px;color:${tot<0?"var(--wine)":(tot>0?"var(--green)":"var(--faint)")}">${Math.round(tot*100)/100}</b>
-            <div class="muted" style="font-size:10px">${isAr()?"الإجمالي":"total"}</div></div>
+            <div class="muted" style="font-size:10px">${isAr()?"عندنا":"ours"}</div>
+            ${(_has3||tot3)?`<div style="font-size:12px;color:var(--ink)">${isAr()?"عندهم":"at 3PL"} <b>${Math.round(tot3*100)/100}</b></div>`:""}</div>
         </div>
         ${x.rows.map(sizeRow).join("")}</div>`; }).join("");
   };
+  const _has3=(DB.moves||[]).some(m=>m.item_kind==="product" && locOf(m)===LOC3);
   const sizeRow=c=>{ const b=prodBalance(c.pid,c.size,c.color);
+    const b3=_has3? prodBalance(c.pid,c.size,c.color,LOC3) : 0;
     return `<div class="lineitem" style="padding:5px 0"><div style="flex:1">${isAr()?"عمر":"age"} <b>${c.size?esc(c.size):"—"}</b>${skuWithAge((product(c.pid)||{}).sku,c.size)?` <span class="muted" style="font-family:Arial;font-size:10px;direction:ltr">${skuWithAge((product(c.pid)||{}).sku,c.size)}</span>`:""}${c.color?` <span class="muted">· ${esc(c.color)}</span>`:""}</div>
       <b style="min-width:40px;text-align:center;color:${b<0?"var(--wine)":(b>0?"var(--green)":"var(--faint)")}">${Math.round(b*100)/100}</b>
       <button class="btn btn-ghost" style="padding:3px 9px;font-size:11px;margin-inline-start:8px"
-        onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}')">${isAr()?"حركة":"Move"}</button></div>`; };
+        onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}')">${isAr()?"حركة":"Move"}</button>
+      ${_has3?`<button class="btn btn-ghost" title="${locLabel(LOC3)}" style="padding:3px 8px;font-size:11px;margin-inline-start:6px;min-width:58px"
+        onclick="stockEntry('product','${c.pid}','${esc(c.size)}','${esc(c.color)}','${LOC3}')">${isAr()?"عندهم":"3PL"} <b>${Math.round(b3*100)/100}</b></button>`:""}</div>`; };
   el("tabbody").innerHTML=`
     <div class="pillrow" style="margin-bottom:12px">
       ${sub("mat", isAr()?"خامات وإكسسوارات":"Materials")}
@@ -1314,7 +1570,7 @@ function tabStock(){
     </div>
     ${low.length?`<div class="note-box" style="background:var(--wine-lt);color:var(--wine-dk)">⚠️ <b>${low.length}</b> ${isAr()?"خامة رصيدها بالسالب — صرفت أكثر مما استلمت":"materials negative"}</div>`:""}
     ${stTab==="mat"? (mats.length? mats.map(matRow).join("") : `<div class="empty">—</div>`)
-     : stTab==="fin"? (Object.keys(combos).length? prodGroups(Object.values(combos).sort(stockSort))
+     : stTab==="fin"? fulBar() + (Object.keys(combos).length? prodGroups(Object.values(combos).sort(stockSort))
         : `<div class="empty">${isAr()?"ما فيه قطع جاهزة بالمخزون. أضف من المنتجات ← حركة.":"None"}</div>`
         )+`<div class="card" style="margin-top:10px"><div class="title" style="font-size:15px">${isAr()?"أضف قطعة جاهزة للمخزون":"Add finished"}</div>
           <label>${isAr()?"المنتج":"Product"}</label>
@@ -1326,7 +1582,7 @@ function tabStock(){
         const isProd=x.item_kind==="product";
         const nm=isProd? pname(product(x.product_id))+(x.size?` · ${esc(x.size)}`:"") : (material(x.material_id).name||"—");
         return `<div class="lineitem"><div style="flex:1">${esc(nm)}
-          <div class="muted" style="font-size:12px">${esc(STOCK_REASON[x.reason]||x.reason)}${x.note?` · ${esc(x.note)}`:""} · ${esc(String(x.at||"").slice(0,10))}</div></div>
+          <div class="muted" style="font-size:12px">${esc(STOCK_REASON[x.reason]||x.reason)}${locOf(x)===LOC3?` · <b>${locLabel(LOC3)}</b>`:""}${x.note?` · ${esc(x.note)}`:""} · ${esc(String(x.at||"").slice(0,10))}</div></div>
           <b style="color:${x.qty>0?"var(--green)":"var(--wine)"}">${x.qty>0?"+":""}${Math.round(x.qty*100)/100}</b></div>`;
        }).join("") || `<div class="empty">—</div>`}`;
 }
@@ -1534,7 +1790,7 @@ function factorySheet(jobId){
 }
 
 /* ================= أدوات ================= */
-const APP_VERSION="2026-08-13.63";
+const APP_VERSION="2026-08-13.64";
 async function checkVersion(){
   if(userBusy()) return;   /* لا نعيد تحميل الصفحة وأنت تعبّي */
   try{
@@ -7881,7 +8137,8 @@ function showProductForm(pid){
     ${RDY?"":`<label>${isAr()?"ملفات الباترون":"Patterns"}</label>
     <div class="pillrow" id="ppatRow"></div>
     <input type="file" id="p_pats" multiple>`}
-    <label>${isAr()?"كود المنتج (SKU) — ينولد من الاسم الإنجليزي":"SKU — from the English name"}</label><input id="p_sku" dir="ltr" readonly style="background:var(--soft)" value="${esc(p.sku||"")}" placeholder="V-XX-N">
+    <div class="grid2"><div><label>${isAr()?"كود المنتج (SKU) — ينولد من الاسم الإنجليزي":"SKU — from the English name"}</label><input id="p_sku" dir="ltr" readonly style="background:var(--soft)" value="${esc(p.sku||"")}" placeholder="V-XX-N"></div>
+      <div><label>${isAr()?"وزن القطعة (غرام)":"Weight (g)"}</label><input id="p_weight" inputmode="decimal" dir="ltr" value="${esc(p.weight_g!=null?p.weight_g:"")}" placeholder="${isAr()?"للشحن":"for shipping"}"></div></div>
 
     ${RDY?`
     <div class="card" style="padding:12px;background:var(--cream)">
@@ -8804,7 +9061,8 @@ async function saveProduct(){
         const ch=(window._pChart||{})[k]; if(pcHasData(ch)) o[k]=ch; }); return o; })(),
     meas_rows:activeRows(),
     meas_custom:(window._pCustom||[]).filter(c=>activeRows().includes(c.k)),
-    external_make:isExt, size_chart:chart, chart_unit:(window._pUnit||"inch"), notes:el("p_notes").value||null};
+    external_make:isExt, size_chart:chart, chart_unit:(window._pUnit||"inch"), notes:el("p_notes").value||null,
+    weight_g:(function(){ const v=parseFloat(toAsciiDigits((el("p_weight")||{}).value||"")); return v>0? v : null; })()};
   /* القطع الاضافية — حتى المطفّاة — تبقى محفوظة عشان ترجع تشبّها وقت ما تبي */
   if(el("partPills")) row.parts_pool=[...document.querySelectorAll("#partPills .pill[data-cus]")]
     .map(x=>({ar:x.dataset.ar, en:x.dataset.en}));
